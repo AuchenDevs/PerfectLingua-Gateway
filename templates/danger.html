@@ -40,9 +40,44 @@
             <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
           </span>
         </label>
+        <label class="checkbox-row"><input type="checkbox" name="revoke_tokens" value="1"> Also revoke all my device tokens</label>
         <button type="submit" class="primary">Change password</button>
       </form>
     </section>
+
+    {{if or .GoogleEnabled .GoogleEmail}}
+    <section class="panel" id="google" aria-labelledby="google-heading">
+      <div class="panel-head">
+        <h2 id="google-heading">Google sign-in</h2>
+      </div>
+      {{if .GoogleEmail}}
+      <p>Signed in with <strong>{{.GoogleEmail}}</strong>.</p>
+      {{if .GoogleLinked}}
+      <form method="post" action="/auth/google/unlink" data-confirm="Unlink {{.GoogleEmail}}? You will sign in with your password only.">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <button type="submit" class="danger">Unlink Google</button>
+      </form>
+      {{else}}<p class="hint">This is the Google account used to register this account; it cannot be unlinked.</p>{{end}}
+      {{else}}
+      {{if .LinkReady}}
+      <p class="hint">Password confirmed. Choose the Google account to link in the next few minutes.</p>
+      <a class="google-btn" href="/auth/google/start?link=1">Continue with Google</a>
+      {{else}}
+      <p class="hint">Link a Google account to sign in without your password. Confirm your password first.</p>
+      <form method="post" action="/auth/google/link" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <label>Current password
+          <span class="password-wrap">
+            <input name="current_password" type="password" required maxlength="1024" autocomplete="current-password">
+            <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
+          </span>
+        </label>
+        <button type="submit" class="secondary">Confirm password</button>
+      </form>
+      {{end}}
+      {{end}}
+    </section>
+    {{end}}
 
     <section class="panel danger-panel" id="stats-settings" aria-labelledby="stats-settings-heading">
       <div class="panel-head">

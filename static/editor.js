@@ -332,7 +332,7 @@
         const close = tok.indexOf('](');
         const label = tok.slice(1, close);
         const url = tok.slice(close + 2, -1).trim();
-        if (/^(https?:\/\/|mailto:|\/)/i.test(url)) {
+        if (/^(https?:\/\/|mailto:|\/(?!\/))/i.test(url)) {
           const a = document.createElement('a');
           a.href = url;
           a.textContent = label;

@@ -78,7 +78,11 @@ Copy [`.env.example`](.env.example) to `.env` (ignored by git) and export the va
 | `GATEWAY_STATE_FILE` | `./state.json` | Local state file (gitignored; keep `0600`) |
 | `GATEWAY_ADMINS` | required | `user:argon2id-hash` bootstrap administrator(s) |
 | `GATEWAY_COOKIE_SECURE` | `true` in prod; `false` in example | HTTPS-only session cookies |
-| `GATEWAY_GOOGLE_ALLOWED_DOMAINS` | `tecnocampus.cat` | Comma-separated OAuth email domains |
+| `GATEWAY_GOOGLE_ALLOWED_DOMAINS` | required when Google is enabled | Comma-separated OAuth email domains; e.g. `tecnocampus.cat` also allows subdomains |
+| `GATEWAY_GOOGLE_REQUIRE_WORKSPACE` | `false` | Also require Google Workspace `hd` claim |
+| `GATEWAY_TRUST_CF_HEADERS` | `false` | Trust `CF-Connecting-IP` from loopback Cloudflare Tunnel |
+| `GATEWAY_TRUST_FORWARDED_FOR` | `false` | Trust `X-Forwarded-For` from loopback nginx/Caddy/Traefik; mutually exclusive with Cloudflare option |
+| `GATEWAY_ALLOW_NON_LOOPBACK` | `false` | Allow non-loopback listen/upstream addresses for container use |
 
 The state file stores users, Argon2id password hashes, hashed tokens, and sessions; it is a local database-style file and is **never committed**. Add your own persistence/backup process if needed.
 
@@ -87,7 +91,7 @@ The state file stores users, Argon2id password hashes, hashed tokens, and sessio
 Google login is disabled until both `GATEWAY_GOOGLE_CLIENT_ID` and `GATEWAY_GOOGLE_CLIENT_SECRET` are set (unless explicitly disabled). Then:
 
 1. Register `GATEWAY_PUBLIC_ORIGIN + /auth/google/callback` in Google Cloud Console.
-2. Set `GATEWAY_GOOGLE_ALLOWED_DOMAINS` (default `tecnocampus.cat`).
+2. Set `GATEWAY_GOOGLE_ALLOWED_DOMAINS`; startup fails if Google is enabled and no domain allowlist is configured (for example `tecnocampus.cat`).
 3. Restart the gateway. Allowed emails are verified, linked case-insensitively, and new accounts are created as non-admin users in a pending-password state until they finish `/auth/complete`.
 
 > [!NOTE]
@@ -98,7 +102,9 @@ Google login is disabled until both `GATEWAY_GOOGLE_CLIENT_ID` and `GATEWAY_GOOG
 - Admin-only `/dashboard/admin` manages accounts and tokens.
 - Use **Generate password** to create a 24-character random password; it is shown once with a copy button and stored only as an Argon2id hash.
 - Every password field has a Show/Hide eye toggle (`static/app.js`, no inline scripts). New passwords need at least 8 characters.
-- Google-created users get the same onboarding flow and can later sign in with password or Google.
+- Google-created users get the same onboarding flow and can later sign in with password or Google. Google accounts are bound to their permanent Google account ID; admins cannot promote Google-registered users by name match, and users can link/unlink Google from Settings after confirming their password.
+- Admin password resets and `-set-admin <username>` revoke the target's sessions and device tokens. `/healthz` returns `ok`. Each user can hold at most 50 active tokens; revoked/expired tokens are pruned after 90 days.
+- Behind Cloudflare Tunnel or another reverse proxy, set exactly one of `GATEWAY_TRUST_CF_HEADERS` or `GATEWAY_TRUST_FORWARDED_FOR`; otherwise every visitor shares one login-limit address.
 
 ## API & extension use
 

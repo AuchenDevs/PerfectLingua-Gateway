@@ -1,6 +1,9 @@
 package main
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 type SessionRecord struct {
 	IDHash          string    `json:"idHash"`
@@ -21,6 +24,10 @@ func (s *Store) CreatePendingSession(idHash, username, csrf string, expires time
 func (s *Store) createSession(idHash, username, csrf string, expires time.Time, pending bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// The account may have been deleted while its password was being verified.
+	if s.userIndexLocked(username) < 0 {
+		return errors.New("user not found")
+	}
 	now := time.Now()
 	old := append([]SessionRecord(nil), s.state.Sessions...)
 	kept := s.state.Sessions[:0]
@@ -67,27 +74,6 @@ func (s *Store) DeleteSession(idHash string) error {
 			}
 			return nil
 		}
-	}
-	return nil
-}
-
-func (s *Store) RenameUserSessions(oldUsername, newUsername string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	old := append([]SessionRecord(nil), s.state.Sessions...)
-	changed := false
-	for i := range s.state.Sessions {
-		if s.state.Sessions[i].Username == oldUsername {
-			s.state.Sessions[i].Username = newUsername
-			changed = true
-		}
-	}
-	if !changed {
-		return nil
-	}
-	if err := s.saveLocked(); err != nil {
-		s.state.Sessions = old
-		return err
 	}
 	return nil
 }

@@ -204,5 +204,15 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	}
 	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, io.LimitReader(resp.Body, 16<<20))
+	var seen bytes.Buffer
+	_, err = io.Copy(w, io.TeeReader(io.LimitReader(resp.Body, 16<<20), &seen))
+	if err != nil || suffix != "/v2/check" || resp.StatusCode != http.StatusOK {
+		return
+	}
+	text := checkedText(r.URL.RawQuery, body)
+	var parsed upstreamCheckResponse
+	if text == "" || json.Unmarshal(seen.Bytes(), &parsed) != nil {
+		return
+	}
+	s.recordCheck(rec.Owner, "token:"+rec.ID, text, parsed.ruleIDs())
 }

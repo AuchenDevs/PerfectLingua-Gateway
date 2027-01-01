@@ -11,6 +11,8 @@
   {{template "topbar" .}}
   <main class="container">
     <h1 class="page-title">Admin</h1>
+    {{if .Error}}<div class="alert error" role="alert">{{.Error}}</div>{{end}}
+    {{if .Notice}}<div class="alert success" role="status">{{.Notice}}</div>{{end}}
 
     {{if .GeneratedPassword}}
     <section class="panel highlight" aria-labelledby="generated-password-heading">
@@ -99,6 +101,12 @@
                     <button type="submit" class="secondary">Save</button>
                   </form>
                 </details>
+                <form method="post" action="/dashboard/users/role" class="inline-action">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+                  <input type="hidden" name="username" value="{{.Username}}">
+                  <input type="hidden" name="admin" value="{{if .Admin}}0{{else}}1{{end}}">
+                  <button type="submit" class="secondary small-btn">{{if .Admin}}Demote{{else}}Promote{{end}}</button>
+                </form>
                 <form method="post" action="/dashboard/users/generate-password" class="inline-action" data-confirm="Generate a new random password for {{.Username}}? Their current password and sessions will be replaced.">
                   <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
                   <input type="hidden" name="username" value="{{.Username}}">
@@ -128,7 +136,7 @@
       <p class="hint">Read-only view of every device token and its owner.</p>
       <div class="table-wrap">
       <table>
-        <thead><tr><th>Owner</th><th>Label</th><th>Status</th><th>Created</th><th>Expires</th><th>Last used</th></tr></thead>
+        <thead><tr><th>Owner</th><th>Label</th><th>Status</th><th>Created</th><th>Expires</th><th>Last used</th><th>Actions</th></tr></thead>
         <tbody>
         {{range .Tokens}}
           <tr>
@@ -138,9 +146,14 @@
             <td>{{.CreatedAt | fmtTimeVal}}</td>
             <td>{{.ExpiresAt | fmtTimeVal}}</td>
             <td>{{if .LastUsedAt}}{{.LastUsedAt | fmtTime}}{{else}}Never{{end}}</td>
+            <td>{{if .CanReplace}}<form method="post" action="/dashboard/admin/tokens/revoke" class="inline-action">
+              <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+              <input type="hidden" name="id" value="{{.ID}}">
+              <button type="submit" class="danger small-btn">Revoke</button>
+            </form>{{else}}<span class="muted">—</span>{{end}}</td>
           </tr>
         {{else}}
-          <tr><td colspan="6" class="muted">No tokens yet.</td></tr>
+          <tr><td colspan="7" class="muted">No tokens yet.</td></tr>
         {{end}}
         </tbody>
       </table>
