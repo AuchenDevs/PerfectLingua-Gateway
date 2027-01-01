@@ -81,6 +81,7 @@ Copy [`.env.example`](.env.example) to `.env` (ignored by git) and export the va
 | `GATEWAY_GOOGLE_ALLOWED_DOMAINS` | required when Google is enabled | Comma-separated OAuth email domains; e.g. `tecnocampus.cat` also allows subdomains |
 | `GATEWAY_GOOGLE_REQUIRE_WORKSPACE` | `false` | Also require Google Workspace `hd` claim |
 | `GATEWAY_TRUST_CF_HEADERS` | `false` | Trust `CF-Connecting-IP` from loopback Cloudflare Tunnel |
+| `GATEWAY_COMPARE_UPSTREAM` | unset | Optional official LanguageTool origin for debug comparison (e.g. `http://127.0.0.1:8084`) |
 | `GATEWAY_TRUST_FORWARDED_FOR` | `false` | Trust `X-Forwarded-For` from loopback nginx/Caddy/Traefik; mutually exclusive with Cloudflare option |
 | `GATEWAY_ALLOW_NON_LOOPBACK` | `false` | Allow non-loopback listen/upstream addresses for container use |
 
@@ -105,6 +106,10 @@ Google login is disabled until both `GATEWAY_GOOGLE_CLIENT_ID` and `GATEWAY_GOOG
 - Google-created users get the same onboarding flow and can later sign in with password or Google. Google accounts are bound to their permanent Google account ID; admins cannot promote Google-registered users by name match, and users can link/unlink Google from Settings after confirming their password.
 - Admin password resets and `-set-admin <username>` revoke the target's sessions and device tokens. `/healthz` returns `ok`. Each user can hold at most 50 active tokens; revoked/expired tokens are pruned after 90 days.
 - Behind Cloudflare Tunnel or another reverse proxy, set exactly one of `GATEWAY_TRUST_CF_HEADERS` or `GATEWAY_TRUST_FORWARDED_FOR`; otherwise every visitor shares one login-limit address.
+
+### Debug comparison
+
+When `GATEWAY_COMPARE_UPSTREAM` is set, the Debug playground shows a **Compare with official LanguageTool 6.8** checkbox. Enabling it sends the same text and language to both PerfectLingua and the official LanguageTool server and shows both result lists side by side. Debug checks are never added to user statistics.
 
 ## API & extension use
 

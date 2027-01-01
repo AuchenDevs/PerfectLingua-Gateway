@@ -275,3 +275,9 @@ body.resizing { cursor: col-resize; user-select: none; }
 .privacy-head .lang-menu { margin-left: auto; }
 .back-link { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border: 1px solid var(--border); border-radius: 6px; background: var(--field); color: var(--text); font-size: 1.05rem; line-height: 1; }
 .back-link:hover { border-color: var(--secondary); color: var(--secondary); }
+
+.compare-row { margin: .6rem 0 .25rem; }
+.compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; margin-top: .7rem; }
+.compare-col { background: var(--panel-deep); border: 1px solid var(--border-soft); border-radius: 6px; padding: .65rem .75rem; min-width: 0; }
+.compare-col h3 { margin: 0 0 .5rem; font-size: .9rem; display: flex; align-items: baseline; gap: .4rem; flex-wrap: wrap; }
+@media (max-width: 780px) { .compare-grid { grid-template-columns: 1fr; } }

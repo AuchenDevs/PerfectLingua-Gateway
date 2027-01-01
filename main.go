@@ -27,6 +27,7 @@ var webFS embed.FS
 type Config struct {
 	ListenAddr             string
 	Upstream               *url.URL
+	CompareUpstream        *url.URL
 	PublicOrigin           string
 	StateFile              string
 	Admins                 map[string]string
@@ -180,6 +181,16 @@ func loadConfig() Config {
 	if !allowNonLoopback && host != "localhost" && (ip == nil || !ip.IsLoopback()) {
 		log.Fatal("GATEWAY_UPSTREAM must point to a loopback address (or set GATEWAY_ALLOW_NON_LOOPBACK=true)")
 	}
+	var compareUpstream *url.URL
+	if compareRaw := strings.TrimSpace(os.Getenv("GATEWAY_COMPARE_UPSTREAM")); compareRaw != "" {
+		compareUpstream, err = url.Parse(compareRaw)
+		if err != nil || (compareUpstream.Scheme != "http" && compareUpstream.Scheme != "https") || compareUpstream.Host == "" {
+			log.Fatalf("invalid GATEWAY_COMPARE_UPSTREAM %q", compareRaw)
+		}
+		if compareUpstream.Path != "" && compareUpstream.Path != "/" || compareUpstream.RawQuery != "" || compareUpstream.User != nil {
+			log.Fatal("GATEWAY_COMPARE_UPSTREAM must be a bare scheme://host:port origin")
+		}
+	}
 	listen := envOr("GATEWAY_LISTEN_ADDR", "127.0.0.1:8090")
 	lh, _, err := net.SplitHostPort(listen)
 	if err != nil {
@@ -236,6 +247,7 @@ func loadConfig() Config {
 	return Config{
 		ListenAddr:             listen,
 		Upstream:               upstream,
+		CompareUpstream:        compareUpstream,
 		PublicOrigin:           publicOrigin,
 		StateFile:              envOr("GATEWAY_STATE_FILE", "./state.json"),
 		Admins:                 parseAdmins(),
