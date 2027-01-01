@@ -120,6 +120,51 @@
     if (link.dataset.lang === currentLang) link.classList.add('active');
   });
 
+  (function setupNavUnderline() {
+    const nav = document.querySelector('.topnav');
+    if (!nav) return;
+    let underline = nav.querySelector('.nav-underline');
+    if (!underline) {
+      underline = document.createElement('span');
+      underline.className = 'nav-underline';
+      underline.setAttribute('aria-hidden', 'true');
+      nav.appendChild(underline);
+    }
+    const links = Array.from(nav.querySelectorAll('a'));
+    const activeLink = nav.querySelector('a.active');
+    let hovered = null;
+    let current = activeLink;
+    function moveTo(link) {
+      if (!link) {
+        underline.style.opacity = '0';
+        return;
+      }
+      const navRect = nav.getBoundingClientRect();
+      const r = link.getBoundingClientRect();
+      underline.style.width = r.width + 'px';
+      underline.style.transform = 'translateX(' + (r.left - navRect.left) + 'px)';
+      underline.style.opacity = '1';
+    }
+    function setHovered(link) {
+      if (link === hovered) return;
+      hovered = link;
+      moveTo(link || current);
+    }
+    if (current) moveTo(current);
+    nav.addEventListener('mousemove', (e) => {
+      const link = e.target.closest('a');
+      setHovered(link && nav.contains(link) ? link : null);
+    });
+    nav.addEventListener('mouseleave', () => setHovered(null));
+    links.forEach((link) => {
+      link.addEventListener('focus', () => setHovered(link));
+      link.addEventListener('blur', () => setHovered(null));
+    });
+    window.addEventListener('resize', () => moveTo(hovered || current));
+    window.addEventListener('load', () => moveTo(hovered || current));
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => moveTo(hovered || current));
+  })();
+
   const pgText = document.getElementById('pg-text');
   const pgLang = document.getElementById('pg-language');
   const pgCompare = document.getElementById('pg-compare');

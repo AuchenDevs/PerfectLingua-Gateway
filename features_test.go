@@ -374,7 +374,7 @@ func TestPrivacyHeaderAndNoFooter(t *testing.T) {
 	if strings.Index(body, "back-link") > strings.Index(body, "lang-menu") {
 		t.Fatal("back arrow should be left of language menu")
 	}
-	resp, err = http.Get(ts.URL + "/static/style.css?v=10")
+	resp, err = http.Get(ts.URL + "/static/style.css?v=11")
 	if err != nil {
 		t.Fatal(err)
 	}
