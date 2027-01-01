@@ -1,0 +1,198 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+func startGoogleWithQuery(t *testing.T, client *http.Client, ts *httptest.Server, query string) (string, *http.Cookie) {
+	t.Helper()
+	resp, err := client.Get(ts.URL + "/auth/google/start" + query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("start status %d", resp.StatusCode)
+	}
+	loc, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := loc.Query().Get("state")
+	if state == "" {
+		t.Fatal("missing state in redirect")
+	}
+	c := findRespCookie(resp, googleStateCookie)
+	if c == nil || c.Value != state {
+		t.Fatalf("state cookie missing or mismatched: %#v", c)
+	}
+	return state, c
+}
+
+func TestGooglePopupOnboardingAndLanguage(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	m := newMockGoogle(t)
+	cfg := googleTestConfig(t, upstream.URL, m)
+	cfg.LoginMaxFails = 20
+	_, ts := newTestServer(t, cfg)
+	client := newJarClient(t, true)
+
+	loginResp, err := client.Get(ts.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	loginBody := readRespBody(t, loginResp)
+	for _, want := range []string{"/i18n.js", "/static/i18n-dom.js", "/privacy", "google-btn"} {
+		if !strings.Contains(loginBody, want) {
+			t.Fatalf("login page missing %q", want)
+		}
+	}
+
+	state, _ := startGoogleWithQuery(t, client, ts, "?popup=1")
+	if !strings.HasPrefix(state, googlePopupStatePrefix) {
+		t.Fatalf("popup state prefix missing: %q", state)
+	}
+	resp := googleCallback(t, client, ts, state, "mock-code")
+	body := readRespBody(t, resp)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `data-oauth-result="ok"`) || !strings.Contains(body, `data-oauth-target="/auth/complete"`) {
+		t.Fatalf("popup result wrong: status=%d body=%s", resp.StatusCode, body)
+	}
+	if strings.Contains(body, `action="/auth/complete"`) {
+		t.Fatal("onboarding form rendered inside popup")
+	}
+	if findRespCookie(resp, "gw_session") == nil {
+		t.Fatal("session cookie missing after popup callback")
+	}
+	langCookie := findRespCookie(resp, langCookie)
+	if langCookie == nil || langCookie.Value != "ca" {
+		t.Fatalf("TecnoCampus user not switched to Catalan: %#v", langCookie)
+	}
+
+	r, err := client.Get(ts.URL + "/auth/complete")
+	if err != nil {
+		t.Fatal(err)
+	}
+	completeBody := readRespBody(t, r)
+	for _, want := range []string{`lang="ca"`, "Benvolgut/da, Test User", "Minimum 8 characters.", `minlength="8"`, "/privacy", "/i18n.js"} {
+		if !strings.Contains(completeBody, want) {
+			t.Fatalf("complete page missing %q: %s", want, completeBody)
+		}
+	}
+
+	r, err = client.Get(ts.URL + "/i18n.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i18nJS := readRespBody(t, r)
+	if !strings.Contains(i18nJS, `window.PL_LANG="ca"`) || !strings.Contains(i18nJS, "Inicia sessió") {
+		t.Fatalf("Catalan i18n dictionary missing: %s", i18nJS[:min(len(i18nJS), 300)])
+	}
+
+	// Switching to Spanish keeps the current page and renders the Spanish welcome.
+	r, err = client.Get(ts.URL + "/lang/es?next=/auth/complete")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusSeeOther || r.Header.Get("Location") != "/auth/complete" {
+		t.Fatalf("language switch redirect wrong: %d %q", r.StatusCode, r.Header.Get("Location"))
+	}
+	r, err = client.Get(ts.URL + "/auth/complete")
+	if err != nil {
+		t.Fatal(err)
+	}
+	esBody := readRespBody(t, r)
+	if !strings.Contains(esBody, `lang="es"`) || !strings.Contains(esBody, "Bienvenido/a, Test User") || !strings.Contains(esBody, "Minimum 8 characters.") {
+		t.Fatalf("Spanish onboarding page wrong: %s", esBody)
+	}
+}
+
+func TestGooglePopupDomainRejection(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	m := newMockGoogle(t)
+	m.setIdentity("eve@gmail.com")
+	cfg := googleTestConfig(t, upstream.URL, m)
+	cfg.LoginMaxFails = 20
+	srv, ts := newTestServer(t, cfg)
+	client := newJarClient(t, true)
+
+	state, _ := startGoogleWithQuery(t, client, ts, "?popup=1")
+	resp := googleCallback(t, client, ts, state, "mock-code")
+	body := readRespBody(t, resp)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, `data-oauth-result="error"`) {
+		t.Fatalf("popup error result wrong: status=%d body=%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, "This Google account is not allowed to register.") {
+		t.Fatalf("domain rejection message missing: %s", body)
+	}
+	if findRespCookie(resp, "gw_session") != nil {
+		t.Fatal("session cookie set for rejected domain")
+	}
+	if len(srv.store.ListUsers()) != 1 {
+		t.Fatalf("rejected domain created user: %#v", srv.store.ListUsers())
+	}
+}
+
+func TestPrivacyPolicyAndBrowserLanguage(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	cfg := testConfig(t, upstream.URL)
+	_, ts := newTestServer(t, cfg)
+
+	client := newJarClient(t, false)
+	r, err := client.Get(ts.URL + "/privacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	enBody := readRespBody(t, r)
+	for _, want := range []string{"Privacy policy", "Switzerland", "FADP", "EDÖB", "Google Ireland"} {
+		if !strings.Contains(enBody, want) {
+			t.Fatalf("privacy page missing %q", want)
+		}
+	}
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/privacy", nil)
+	req.Header.Set("Accept-Language", "es-ES,es;q=0.9")
+	esResp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	esBody := readRespBody(t, esResp)
+	for _, want := range []string{"Política de privacidad", "Suiza", "LPD", "RGPD"} {
+		if !strings.Contains(esBody, want) {
+			t.Fatalf("Spanish privacy page missing %q", want)
+		}
+	}
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/privacy", nil)
+	req.Header.Set("Accept-Language", "ca-ES,ca;q=0.9")
+	caResp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caBody := readRespBody(t, caResp)
+	for _, want := range []string{"Política de privadesa", "Suïssa", "LPD", "RGPD"} {
+		if !strings.Contains(caBody, want) {
+			t.Fatalf("Catalan privacy page missing %q", want)
+		}
+	}
+}
+
+func TestPasswordMinimumEight(t *testing.T) {
+	if err := validateNewPassword("12345678"); err != nil {
+		t.Fatalf("8-character password rejected: %v", err)
+	}
+	if err := validateNewPassword("1234567"); err == nil {
+		t.Fatal("7-character password accepted")
+	}
+}

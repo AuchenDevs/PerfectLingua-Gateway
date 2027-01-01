@@ -26,8 +26,10 @@
 ## Features
 
 - **Password login** with Argon2id hashes and CSRF-protected admin sessions.
-- **Google OAuth2** login for the configured email domain(s) — defaults to `tecnocampus.cat` and its subdomains (for example `@edu.tecnocampus.cat`).
-- **Password onboarding** — first-time Google users set a password before using the app.
+- **Google OAuth2** login for the configured email domain(s) — defaults to `tecnocampus.cat` and its subdomains (for example `@edu.tecnocampus.cat`). Sign-in opens in a popup; errors and password onboarding stay in the main window. Disallowed accounts are told they cannot register.
+- **Password onboarding** — first-time Google users set a password before using the app; TecnoCampus students get a welcome message and Catalan by default.
+- **Interface languages** — English, Spanish and Catalan (`/lang/en`, `/lang/es`, `/lang/ca`). Browser `Accept-Language` is used until a language is picked.
+- **Privacy policy** — `/privacy` in English, Spanish and Catalan, covering Swiss hosting under the FADP / nFADP and, where applicable, the GDPR.
 - **Admin panel** — create/edit/delete users, reset or generate one-time passwords with copy-to-clipboard, inspect per-user tokens, and view global stats.
 - **Per-user device tokens** — hashed at rest, owner-scoped, revocable, rate-limited, and usable with the LanguageTool browser extension via `/api/<token>/v2`.
 - **Built-in editor** — Markdown editor with live preview, inline suggestions, 2.5-second auto-check polling, and a debug playground.
@@ -95,7 +97,7 @@ Google login is disabled until both `GATEWAY_GOOGLE_CLIENT_ID` and `GATEWAY_GOOG
 
 - Admin-only `/dashboard/admin` manages accounts and tokens.
 - Use **Generate password** to create a 24-character random password; it is shown once with a copy button and stored only as an Argon2id hash.
-- Every password field has a Show/Hide eye toggle (`static/app.js`, no inline scripts).
+- Every password field has a Show/Hide eye toggle (`static/app.js`, no inline scripts). New passwords need at least 8 characters.
 - Google-created users get the same onboarding flow and can later sign in with password or Google.
 
 ## API & extension use

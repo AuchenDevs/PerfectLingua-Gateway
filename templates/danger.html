@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.Lang}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{.CSRF}}">
   <title>Danger zone — PerfectLingua</title>
-  <link rel="stylesheet" href="/static/style.css?v=4">
+  <link rel="stylesheet" href="/static/style.css?v=5">
 </head>
 <body>
   {{template "topbar" .}}
@@ -19,7 +19,7 @@
         <h2 id="account-heading">Change password</h2>
         <span class="meta">{{.Username}}</span>
       </div>
-      <p class="hint">Updates your password and signs out your other sessions. Minimum 12 characters.</p>
+      <p class="hint">Updates your password and signs out your other sessions. Minimum 8 characters.</p>
       <form method="post" action="/danger/password" class="inline-form">
         <input type="hidden" name="csrf_token" value="{{.CSRF}}">
         <label>Current password
@@ -30,13 +30,13 @@
         </label>
         <label>New password
           <span class="password-wrap">
-            <input name="new_password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password">
+            <input name="new_password" type="password" required minlength="8" maxlength="1024" autocomplete="new-password">
             <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
           </span>
         </label>
         <label>Confirm new password
           <span class="password-wrap">
-            <input name="new_password_confirm" type="password" required minlength="12" maxlength="1024" autocomplete="new-password">
+            <input name="new_password_confirm" type="password" required minlength="8" maxlength="1024" autocomplete="new-password">
             <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
           </span>
         </label>
@@ -61,6 +61,8 @@
       <p class="callout warning">Turning detailed stats off deletes stored mistake rule breakdowns. Total words and total errors remain.</p>
     </section>
   </main>
-  <script src="/static/app.js?v=4" defer></script>
+  <script src="/i18n.js" defer></script>
+  <script src="/static/i18n-dom.js" defer></script>
+  <script src="/static/app.js?v=5" defer></script>
 </body>
 </html>

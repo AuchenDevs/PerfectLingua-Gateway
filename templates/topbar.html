@@ -10,7 +10,13 @@
     <a href="/debug"{{if eq .Page "debug"}} class="active"{{end}}>Debug</a>
     <a href="/danger"{{if eq .Page "danger"}} class="active"{{end}}>Danger zone</a>
     {{if .IsAdmin}}<a href="/dashboard/admin"{{if eq .Page "admin"}} class="active"{{end}}>Admin</a>{{end}}
+    <a href="/privacy">Privacy</a>
   </nav>
+  <div class="lang-switch" aria-label="Language">
+    <a class="lang-link" data-lang="en" href="/lang/en">EN</a>
+    <a class="lang-link" data-lang="es" href="/lang/es">ES</a>
+    <a class="lang-link" data-lang="ca" href="/lang/ca">CA</a>
+  </div>
   <div class="account">
     <span class="account-name">{{.Username}}</span>
     <form method="post" action="/logout">

@@ -21,6 +21,7 @@ const (
 	defaultGoogleUserinfoURL = "https://openidconnect.googleapis.com/v1/userinfo"
 	googleStateCookie        = "gw_oauth_state"
 	googleStateTTLSeconds    = 600
+	googlePopupStatePrefix   = "popup."
 )
 
 type googleIDClaims struct {
@@ -30,6 +31,8 @@ type googleIDClaims struct {
 	Email         string          `json:"email"`
 	EmailVerified any             `json:"email_verified"`
 	Sub           string          `json:"sub"`
+	Name          string          `json:"name"`
+	GivenName     string          `json:"given_name"`
 }
 
 type googleTokenResponse struct {
@@ -146,6 +149,8 @@ func allowedEmailDomain(domain string, domains ...string) bool {
 	return false
 }
 
+var errEmailDomainNotAllowed = errors.New("email domain is not allowed")
+
 func normalizeAllowedEmail(raw string, domains ...string) (string, error) {
 	email := strings.ToLower(strings.TrimSpace(raw))
 	if email == "" || len(email) > 254 || strings.ContainsAny(email, " \t\r\n") {
@@ -160,7 +165,7 @@ func normalizeAllowedEmail(raw string, domains ...string) (string, error) {
 		return "", errors.New("invalid email")
 	}
 	if !allowedEmailDomain(email[at+1:], domains...) {
-		return "", errors.New("email domain is not allowed")
+		return "", errEmailDomainNotAllowed
 	}
 	return email, nil
 }
@@ -180,21 +185,21 @@ func parseClaimBool(v any) (bool, bool) {
 	return false, false
 }
 
-func validateGoogleIDToken(token, clientID string, now time.Time, domains ...string) (string, error) {
+func validateGoogleIDToken(token, clientID string, now time.Time, domains ...string) (string, string, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 || parts[0] == "" || parts[1] == "" {
-		return "", errors.New("invalid id token")
+		return "", "", errors.New("invalid id token")
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
 	if err != nil {
-		return "", errors.New("invalid id token payload")
+		return "", "", errors.New("invalid id token payload")
 	}
 	var claims googleIDClaims
 	if err := json.Unmarshal(payload, &claims); err != nil {
-		return "", errors.New("invalid id token claims")
+		return "", "", errors.New("invalid id token claims")
 	}
 	if claims.Iss != "accounts.google.com" && claims.Iss != "https://accounts.google.com" {
-		return "", errors.New("invalid id token issuer")
+		return "", "", errors.New("invalid id token issuer")
 	}
 	audOK := false
 	var aud string
@@ -212,25 +217,29 @@ func validateGoogleIDToken(token, clientID string, now time.Time, domains ...str
 		}
 	}
 	if !audOK {
-		return "", errors.New("invalid id token audience")
+		return "", "", errors.New("invalid id token audience")
 	}
 	if claims.Exp <= 0 || now.Unix() >= int64(claims.Exp) {
-		return "", errors.New("expired id token")
+		return "", "", errors.New("expired id token")
 	}
 	verified, ok := parseClaimBool(claims.EmailVerified)
 	if !ok || !verified {
-		return "", errors.New("email not verified")
+		return "", "", errors.New("email not verified")
 	}
 	email, err := normalizeAllowedEmail(claims.Email, domains...)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return email, nil
+	name := strings.TrimSpace(claims.Name)
+	if name == "" {
+		name = strings.TrimSpace(claims.GivenName)
+	}
+	return email, name, nil
 }
 
 // The token endpoint is contacted directly over HTTPS (loopback HTTP is
 // allowed only for tests), so ID-token claims come from a trusted channel.
-func (s *Server) exchangeGoogleCode(ctx context.Context, code string) (string, error) {
+func (s *Server) exchangeGoogleCode(ctx context.Context, code string) (string, string, error) {
 	form := url.Values{}
 	form.Set("code", code)
 	form.Set("client_id", s.cfg.GoogleClientID)
@@ -241,75 +250,79 @@ func (s *Server) exchangeGoogleCode(ctx context.Context, code string) (string, e
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, s.cfg.GoogleTokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", errors.New("token request failed")
+		return "", "", errors.New("token request failed")
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return "", errors.New("token request failed")
+		return "", "", errors.New("token request failed")
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 	if err != nil {
-		return "", errors.New("token response read failed")
+		return "", "", errors.New("token response read failed")
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("token endpoint status %d", resp.StatusCode)
+		return "", "", fmt.Errorf("token endpoint status %d", resp.StatusCode)
 	}
 	var tok googleTokenResponse
 	if err := json.Unmarshal(body, &tok); err != nil {
-		return "", errors.New("invalid token response")
+		return "", "", errors.New("invalid token response")
 	}
 	if tok.AccessToken == "" || tok.IDToken == "" {
-		return "", errors.New("incomplete token response")
+		return "", "", errors.New("incomplete token response")
 	}
-	email, err := validateGoogleIDToken(tok.IDToken, s.cfg.GoogleClientID, time.Now(), s.cfg.GoogleAllowedDomains...)
+	email, name, err := validateGoogleIDToken(tok.IDToken, s.cfg.GoogleClientID, time.Now(), s.cfg.GoogleAllowedDomains...)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	if err := s.checkGoogleUserinfo(reqCtx, tok.AccessToken, email); err != nil {
-		return "", err
+	uiName, err := s.checkGoogleUserinfo(reqCtx, tok.AccessToken, email)
+	if err != nil {
+		return "", "", err
 	}
-	return email, nil
+	if name == "" {
+		name = uiName
+	}
+	return email, name, nil
 }
 
-func (s *Server) checkGoogleUserinfo(ctx context.Context, accessToken, email string) error {
+func (s *Server) checkGoogleUserinfo(ctx context.Context, accessToken, email string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.cfg.GoogleUserinfoURL, nil)
 	if err != nil {
-		return errors.New("userinfo request failed")
+		return "", errors.New("userinfo request failed")
 	}
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Accept", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return errors.New("userinfo request failed")
+		return "", errors.New("userinfo request failed")
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 	if err != nil || resp.StatusCode != http.StatusOK {
-		return errors.New("userinfo request failed")
+		return "", errors.New("userinfo request failed")
 	}
 	var ui googleUserinfo
 	if err := json.Unmarshal(body, &ui); err != nil {
-		return errors.New("invalid userinfo response")
+		return "", errors.New("invalid userinfo response")
 	}
 	if ui.EmailVerified != nil && !*ui.EmailVerified {
-		return errors.New("userinfo email not verified")
+		return "", errors.New("userinfo email not verified")
 	}
 	if ui.VerifiedEmail != nil && !*ui.VerifiedEmail {
-		return errors.New("userinfo email not verified")
+		return "", errors.New("userinfo email not verified")
 	}
 	if strings.TrimSpace(ui.Email) != "" {
 		uiEmail, err := normalizeAllowedEmail(ui.Email, s.cfg.GoogleAllowedDomains...)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if !strings.EqualFold(uiEmail, email) {
-			return errors.New("userinfo email mismatch")
+			return "", errors.New("userinfo email mismatch")
 		}
 	}
-	return nil
+	return strings.TrimSpace(ui.Name), nil
 }
 
 func (s *Server) setGoogleStateCookie(w http.ResponseWriter, state string) {
@@ -351,6 +364,9 @@ func (s *Server) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not start Google sign-in", http.StatusInternalServerError)
 		return
 	}
+	if r.URL.Query().Get("popup") == "1" {
+		state = googlePopupStatePrefix + state
+	}
 	authURL, err := url.Parse(s.cfg.GoogleAuthURL)
 	if err != nil {
 		http.Error(w, "could not start Google sign-in", http.StatusInternalServerError)
@@ -366,6 +382,22 @@ func (s *Server) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 	authURL.RawQuery = q.Encode()
 	s.setGoogleStateCookie(w, state)
 	http.Redirect(w, r, authURL.String(), http.StatusFound)
+}
+
+type popupResultData struct {
+	Lang   string
+	OK     bool
+	Error  string
+	Target string
+}
+
+func (s *Server) renderGooglePopupResult(w http.ResponseWriter, r *http.Request, status int, ok bool, errMsg, target string) {
+	setPageSecurityHeaders(w)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_ = s.popupTmpl.ExecuteTemplate(w, "oauth_popup.html", popupResultData{
+		Lang: requestLang(r), OK: ok, Error: errMsg, Target: target,
+	})
 }
 
 func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
@@ -387,49 +419,65 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	s.clearGoogleStateCookie(w)
 
 	q := r.URL.Query()
+	queryState := q.Get("state")
+	popup := strings.HasPrefix(stateVal, googlePopupStatePrefix) || strings.HasPrefix(queryState, googlePopupStatePrefix)
+	fail := func(status int, msg string) {
+		if popup {
+			s.renderGooglePopupResult(w, r, status, false, msg, "")
+			return
+		}
+		s.renderLogin(w, r, status, msg, "")
+	}
+
 	if q.Get("error") != "" {
 		if q.Get("error") == "access_denied" {
 			log.Printf("google oauth denied client_ip=%s", ip)
-			s.renderLogin(w, r, http.StatusBadRequest, "Google sign-in was cancelled.", "")
+			fail(http.StatusBadRequest, "Google sign-in was cancelled.")
 			return
 		}
 		log.Printf("google oauth error client_ip=%s", ip)
-		s.renderLogin(w, r, http.StatusBadRequest, "Google sign-in failed. Please try again.", "")
+		fail(http.StatusBadRequest, "Google sign-in failed. Please try again.")
 		return
 	}
 	keys := []string{"google:ip:" + ip}
 	if allowed, retry := s.loginLimiter.Allow(keys, time.Now()); !allowed {
 		w.Header().Set("Retry-After", fmt.Sprintf("%d", retry))
-		s.renderLogin(w, r, http.StatusTooManyRequests, "Too many sign-in attempts. Try again later.", "")
+		fail(http.StatusTooManyRequests, "Too many sign-in attempts. Try again later.")
 		return
 	}
-	queryState := q.Get("state")
 	code := q.Get("code")
 	if stateVal == "" || queryState == "" || !constantTimeEqual(stateVal, queryState) {
 		s.loginLimiter.Fail(keys, time.Now())
 		log.Printf("google oauth state mismatch client_ip=%s", ip)
-		s.renderLogin(w, r, http.StatusBadRequest, "Google sign-in expired. Please try again.", "")
+		fail(http.StatusBadRequest, "Google sign-in expired. Please try again.")
 		return
 	}
 	if code == "" {
 		s.loginLimiter.Fail(keys, time.Now())
 		log.Printf("google oauth missing code client_ip=%s", ip)
-		s.renderLogin(w, r, http.StatusBadRequest, "Google sign-in failed. Please try again.", "")
+		fail(http.StatusBadRequest, "Google sign-in failed. Please try again.")
 		return
 	}
-	email, err := s.exchangeGoogleCode(r.Context(), code)
+	email, name, err := s.exchangeGoogleCode(r.Context(), code)
 	if err != nil {
 		s.loginLimiter.Fail(keys, time.Now())
-		log.Printf("google oauth failed client_ip=%s", ip)
-		s.renderLogin(w, r, http.StatusBadRequest, "Google sign-in failed. Please try again.", "")
+		log.Printf("google oauth failed client_ip=%s reason=%q", ip, err)
+		if errors.Is(err, errEmailDomainNotAllowed) {
+			fail(http.StatusBadRequest, "This Google account is not allowed to register.")
+			return
+		}
+		fail(http.StatusBadRequest, "Google sign-in failed. Please try again.")
 		return
 	}
 	user, created, err := s.store.FindOrCreateOAuthUser(email)
 	if err != nil {
 		s.loginLimiter.Fail(keys, time.Now())
 		log.Printf("google oauth user store failed client_ip=%s", ip)
-		s.renderLogin(w, r, http.StatusInternalServerError, "Could not sign in. Please try again.", "")
+		fail(http.StatusInternalServerError, "Could not sign in. Please try again.")
 		return
+	}
+	if name != "" {
+		_ = s.store.SetDisplayName(user.Username, name)
 	}
 	hasPassword := s.store.UserHasPassword(user.Username)
 	var sess *Session
@@ -439,7 +487,7 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		sess, err = s.sessions.CreatePending(user.Username)
 	}
 	if err != nil {
-		s.renderLogin(w, r, http.StatusInternalServerError, "Session creation failed.", "")
+		fail(http.StatusInternalServerError, "Session creation failed.")
 		return
 	}
 	s.loginLimiter.Success(keys)
@@ -449,26 +497,37 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: "gw_login_csrf", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.cfg.CookieSecure, SameSite: http.SameSiteLaxMode})
 	s.setSessionCookie(w, sess.ID)
+	s.ensureTecnoLanguage(w, r, email)
 	if created {
 		log.Printf("oauth user created username=%s", user.Username)
 	} else {
 		log.Printf("oauth login username=%s", user.Username)
 	}
+	target := "/"
 	if !hasPassword {
-		http.Redirect(w, r, "/auth/complete", http.StatusSeeOther)
+		target = "/auth/complete"
+	}
+	if popup {
+		s.renderGooglePopupResult(w, r, http.StatusOK, true, "", target)
 		return
 	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
 type CompleteData struct {
 	PageData
-	Error string
+	Error   string
+	Welcome string
 }
 
 func (s *Server) renderComplete(w http.ResponseWriter, r *http.Request, sess *Session, status int, errMsg string) {
+	welcome := ""
+	if email := s.store.UserEmail(sess.Username); isTecnoCampusEmail(email) {
+		name := s.store.UserDisplayName(sess.Username)
+		welcome = fmt.Sprintf(tr(requestLang(r), "Welcome, %s. As a TecnoCampus student you have free access to PerfectLingua."), name)
+	}
 	s.renderPage(w, s.completeTmpl, "complete.html", status, CompleteData{
-		PageData: s.pageData(sess, "complete"), Error: errMsg,
+		PageData: s.pageData(sess, "complete"), Error: errMsg, Welcome: welcome,
 	})
 }
 

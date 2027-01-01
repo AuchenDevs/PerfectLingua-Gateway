@@ -1,5 +1,6 @@
 (function () {
   'use strict';
+  const tr = (s) => (window.t ? window.t(s) : s);
   const csrfMeta = document.querySelector('meta[name="csrf-token"]');
   const csrf = csrfMeta ? csrfMeta.content : '';
 
@@ -9,7 +10,7 @@
     const value = input.value;
     const done = () => {
       const old = button.textContent;
-      button.textContent = 'Copied';
+      button.textContent = tr('Copied');
       setTimeout(() => { button.textContent = old; }, 1500);
     };
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -44,7 +45,7 @@
       btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'password-toggle';
-      btn.setAttribute('aria-label', 'Show password');
+      btn.setAttribute('aria-label', tr('Show password'));
       btn.setAttribute('aria-pressed', 'false');
       wrap.appendChild(btn);
     }
@@ -53,7 +54,7 @@
     btn.addEventListener('click', () => {
       const show = input.type === 'password';
       input.type = show ? 'text' : 'password';
-      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      btn.setAttribute('aria-label', tr(show ? 'Hide password' : 'Show password'));
       btn.setAttribute('aria-pressed', show ? 'true' : 'false');
     });
   });
@@ -62,32 +63,57 @@
   if (googleBtn) {
     googleBtn.addEventListener('click', (event) => {
       event.preventDefault();
+      const oldAlert = document.querySelector('.oauth-alert');
+      if (oldAlert) oldAlert.remove();
       const width = 480;
       const height = 640;
       const left = window.screenX + Math.max(0, (window.outerWidth - width) / 2);
       const top = window.screenY + Math.max(0, (window.outerHeight - height) / 2);
-      const popup = window.open(googleBtn.href, 'perfectlingua-google', `popup=yes,width=${width},height=${height},left=${left},top=${top}`);
-      if (!popup) {
-        window.location.href = googleBtn.href;
-        return;
-      }
-      const started = Date.now();
-      const timer = setInterval(async () => {
-        if (popup.closed || Date.now() - started > 300000) {
-          clearInterval(timer);
-          return;
-        }
-        try {
-          const res = await fetch('/auth/status', { headers: { Accept: 'application/json' }, cache: 'no-store' });
-          if (res.ok && (await res.json()).authenticated) {
-            clearInterval(timer);
-            popup.close();
-            window.location.href = '/';
-          }
-        } catch (e) {}
-      }, 700);
+      const popup = window.open(googleBtn.href + '?popup=1', 'perfectlingua-google', `popup=yes,width=${width},height=${height},left=${left},top=${top}`);
+      if (!popup) window.location.href = googleBtn.href;
     });
   }
+
+  function showLoginError(message) {
+    const card = document.querySelector('.login-card');
+    if (!card) {
+      window.location.reload();
+      return;
+    }
+    let alert = card.querySelector('.oauth-alert');
+    if (!alert) {
+      alert = document.createElement('div');
+      alert.className = 'alert error oauth-alert';
+      alert.setAttribute('role', 'alert');
+      card.insertBefore(alert, card.querySelector('form') || card.firstChild);
+    }
+    alert.textContent = window.t ? window.t(message) : message;
+  }
+
+  window.addEventListener('message', (event) => {
+    if (event.origin !== window.location.origin) return;
+    const data = event.data || {};
+    if (data.type !== 'perfectlingua-oauth') return;
+    if (data.ok) {
+      window.location.href = data.target === '/auth/complete' ? '/auth/complete' : '/';
+      return;
+    }
+    showLoginError(data.error || 'Google sign-in failed. Please try again.');
+  });
+
+  document.querySelectorAll('.lang-link').forEach((link) => {
+    link.addEventListener('click', (event) => {
+      const lang = link.dataset.lang;
+      if (!lang) return;
+      event.preventDefault();
+      const next = window.location.pathname + window.location.search;
+      window.location.href = '/lang/' + encodeURIComponent(lang) + '?next=' + encodeURIComponent(next);
+    });
+  });
+  const currentLang = document.documentElement.lang || 'en';
+  document.querySelectorAll('.lang-link').forEach((link) => {
+    if (link.dataset.lang === currentLang) link.classList.add('active');
+  });
 
   const pgText = document.getElementById('pg-text');
   const pgLang = document.getElementById('pg-language');
@@ -121,7 +147,7 @@
     if (!data.matches || data.matches.length === 0) {
       const empty = document.createElement('p');
       empty.className = 'muted';
-      empty.textContent = 'No matches — no issues found.';
+      empty.textContent = tr('No matches — no issues found.');
       pgResults.appendChild(empty);
       return;
     }
@@ -130,7 +156,7 @@
       card.className = 'match';
       const msg = document.createElement('div');
       msg.className = 'match-message';
-      msg.textContent = m.message || '(no message)';
+      msg.textContent = m.message || tr('(no message)');
       const meta = document.createElement('div');
       meta.className = 'match-meta';
       meta.textContent = 'rule=' + (m.rule_id || '?') + ' · offset=' + m.offset + ' · length=' + m.length;
@@ -141,7 +167,7 @@
         sug.className = 'match-suggestions';
         const label = document.createElement('span');
         label.className = 'muted suggestions-label';
-        label.textContent = 'Suggestions:';
+        label.textContent = tr('Suggestions:');
         sug.appendChild(label);
         m.suggestions.slice(0, 12).forEach((s) => {
           const chip = document.createElement('span');
@@ -180,7 +206,7 @@
       if (!resp.ok) {
         debugLastOk = false;
         const detail = data && data.error ? data.error : ('HTTP ' + resp.status);
-        showStatus('Request failed: ' + detail, true);
+        showStatus(tr('Request failed:') + ' ' + detail, true);
         return;
       }
       if (pgText.value !== text || pgLang.value !== language) {
@@ -195,10 +221,10 @@
         debugMatchesKey = key;
         renderMatches(data);
       }
-      showStatus('HTTP ' + data.status + ' · ' + elapsed + ' ms · language ' + (data.language || '?') + ' · ' + (data.matches ? data.matches.length : 0) + ' match(es)', false);
+      showStatus('HTTP ' + data.status + ' · ' + elapsed + ' ms · ' + tr('language') + ' ' + (data.language || '?') + ' · ' + (data.matches ? data.matches.length : 0) + ' ' + tr('matches'), false);
     } catch (e) {
       debugLastOk = false;
-      showStatus('Request failed: network or gateway error.', true);
+      showStatus(tr('Request failed: network or gateway error.'), true);
     } finally {
       debugChecking = false;
       if (pgCheck) pgCheck.disabled = false;
@@ -207,7 +233,7 @@
 
   document.querySelectorAll('form[data-confirm]').forEach((form) => {
     form.addEventListener('submit', (e) => {
-      if (!window.confirm(form.dataset.confirm || 'Are you sure?')) e.preventDefault();
+      if (!window.confirm(form.dataset.confirm || tr('Are you sure?'))) e.preventDefault();
     });
   });
 
@@ -239,65 +265,73 @@
     return el;
   }
 
+  function humanizeRule(rule) {
+    const text = String(rule || '').toLowerCase().replace(/_/g, ' ').trim();
+    return text ? text.charAt(0).toUpperCase() + text.slice(1) : String(rule || '');
+  }
+
+  function renderBarChart(host, days, key, color) {
+    const tr = (s) => (window.t ? window.t(s) : s);
+    const isWords = key === 'words';
+    const total = days.reduce((sum, d) => sum + (Number(d[key]) || 0), 0);
+    host.replaceChildren();
+    if (total === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'chart-empty muted';
+      empty.textContent = tr(isWords ? 'No activity yet. Stats appear after you check some text.' : 'No mistakes found in this period.');
+      host.appendChild(empty);
+      return;
+    }
+    const W = 560, H = 180, left = 34, right = 10, top = 14, bottom = 28;
+    const plotW = W - left - right, plotH = H - top - bottom;
+    const max = Math.max(1, ...days.map((d) => Number(d[key]) || 0));
+    const svg = chartEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': tr(isWords ? 'Words checked per day' : 'Mistakes found per day') });
+    svg.setAttribute('class', 'chart-svg');
+    for (let i = 0; i <= 2; i++) {
+      const y = top + (plotH * i) / 2;
+      svg.appendChild(chartEl('line', { x1: left, y1: y, x2: W - right, y2: y, stroke: '#3a2c35', 'stroke-width': 1 }));
+      const label = chartEl('text', { x: left - 5, y: y + 3, 'text-anchor': 'end', fill: '#a88b96', 'font-size': 9 });
+      label.textContent = String(Math.round(max * (1 - i / 2)));
+      svg.appendChild(label);
+    }
+    const n = Math.max(1, days.length);
+    const step = plotW / n;
+    const barW = Math.max(2, step * 0.58);
+    days.forEach((d, i) => {
+      const cx = left + step * (i + 0.5);
+      const value = Number(d[key]) || 0;
+      const h = (value / max) * plotH;
+      if (value > 0) {
+        const bar = chartEl('rect', {
+          x: cx - barW / 2, y: top + plotH - h, width: barW, height: Math.max(1, h),
+          rx: 2, fill: color, opacity: 0.9
+        });
+        const titleNode = chartEl('title', {});
+        titleNode.textContent = d.date + ': ' + value + ' ' + tr(isWords ? 'words' : 'mistakes');
+        bar.appendChild(titleNode);
+        svg.appendChild(bar);
+      }
+      if (i === 0 || i === n - 1 || i === Math.floor((n - 1) / 2)) {
+        const lab = chartEl('text', { x: cx, y: H - 10, 'text-anchor': 'middle', fill: '#a88b96', 'font-size': 9 });
+        lab.textContent = String(d.date || '').slice(5);
+        svg.appendChild(lab);
+      }
+    });
+    host.appendChild(svg);
+  }
+
   function renderCharts() {
     document.querySelectorAll('.stats-chart').forEach((host) => {
       let data = {};
       try { data = JSON.parse(host.dataset.stats || '{}'); } catch (e) { data = {}; }
       const days = Array.isArray(data.days) ? data.days : [];
-      host.replaceChildren();
-      const W = 720, H = 190, left = 34, right = 10, top = 12, bottom = 34;
-      const plotW = W - left - right, plotH = H - top - bottom;
-      const maxWords = Math.max(1, ...days.map(d => d.words || 0));
-      const maxErrors = Math.max(1, ...days.map(d => d.errors || 0));
-      const svg = chartEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Daily words and mistakes chart' });
-      svg.setAttribute('class', 'chart-svg');
-      // horizontal grid + word scale labels
-      for (let i = 0; i <= 3; i++) {
-        const y = top + (plotH * i) / 3;
-        svg.appendChild(chartEl('line', { x1: left, y1: y, x2: W - right, y2: y, stroke: '#3a2c35', 'stroke-width': 1 }));
-        const label = chartEl('text', { x: left - 5, y: y + 3, 'text-anchor': 'end', fill: '#a88b96', 'font-size': 9 });
-        label.textContent = String(Math.round(maxWords * (1 - i / 3)));
-        svg.appendChild(label);
-      }
-      const n = Math.max(1, days.length);
-      const step = plotW / n;
-      const barW = Math.max(2, step * 0.58);
-      const errorPoints = [];
-      days.forEach((d, i) => {
-        const cx = left + step * (i + 0.5);
-        const words = d.words || 0;
-        const errors = d.errors || 0;
-        const h = (words / maxWords) * plotH;
-        const bar = chartEl('rect', {
-          x: cx - barW / 2, y: top + plotH - h, width: barW, height: Math.max(0, h),
-          rx: 1.5, fill: '#f3a3b8', opacity: words > 0 ? 0.86 : 0.18
-        });
-        svg.appendChild(chartEl('title', {})).textContent = d.date + ': ' + words + ' words, ' + errors + ' mistakes';
-        const titleNode = svg.lastChild;
-        bar.appendChild(titleNode);
-        svg.appendChild(bar);
-        const ey = top + plotH - (errors / maxErrors) * plotH;
-        errorPoints.push([cx, ey]);
-        if (errors > 0) {
-          svg.appendChild(chartEl('circle', { cx, cy: ey, r: 2.2, fill: '#eb6f92' }));
-        }
-        if (i === 0 || i === n - 1 || i === Math.floor((n - 1) / 2)) {
-          const lab = chartEl('text', { x: cx, y: H - 12, 'text-anchor': 'middle', fill: '#a88b96', 'font-size': 9 });
-          lab.textContent = String(d.date || '').slice(5);
-          svg.appendChild(lab);
-        }
-      });
-      if (errorPoints.length > 1) {
-        const path = errorPoints.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
-        svg.appendChild(chartEl('path', { d: path, fill: 'none', stroke: '#eb6f92', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }));
-      }
-      host.appendChild(svg);
-      if (!data.totalWords && !data.totalErrors && !data.totalChecks) {
-        const empty = document.createElement('p');
-        empty.className = 'chart-empty muted';
-        empty.textContent = 'No checks recorded yet. Stats appear after you check text.';
-        host.appendChild(empty);
-      }
+      const key = host.dataset.chart === 'errors' ? 'errors' : 'words';
+      renderBarChart(host, days, key, key === 'errors' ? '#eb6f92' : '#f3a3b8');
+    });
+    document.querySelectorAll('.rule-label[data-rule]').forEach((el) => {
+      const rule = el.dataset.rule || '';
+      el.title = rule;
+      el.textContent = humanizeRule(rule);
     });
   }
   function setupDebugPolling() {
@@ -321,7 +355,7 @@
       } catch (e) {}
       return clamp(n);
     };
-    const fmt = (v) => v < 0 ? 'disabled' : v + ' ms';
+    const fmt = (v) => v < 0 ? (window.t ? window.t('disabled') : 'disabled') : v + ' ms';
     input.value = String(load());
     const saveValue = () => {
       const rawStr = input.value.trim();
@@ -329,13 +363,13 @@
       const val = clamp(Number.isFinite(raw) ? raw : 1000);
       input.value = String(val);
       try { window.localStorage.setItem(KEY, String(val)); } catch (e) {}
-      if (status) status.textContent = 'Saved: ' + fmt(val);
+      if (status) status.textContent = (window.t ? window.t('Saved:') : 'Saved:') + ' ' + fmt(val);
     };
     save.addEventListener('click', saveValue);
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); saveValue(); }
     });
-    if (status) status.textContent = 'Current: ' + fmt(load());
+    if (status) status.textContent = (window.t ? window.t('Current:') : 'Current:') + ' ' + fmt(load());
 
     const getPollMs = () => {
       let n = load();

@@ -1,5 +1,6 @@
 (function () {
   'use strict';
+  const tr = (s) => (window.t ? window.t(s) : s);
   const ta = document.getElementById('editor-text');
   const preview = document.getElementById('editor-preview');
   const wordCount = document.getElementById('editor-word-count');
@@ -41,8 +42,8 @@
 
   function updateCounts() {
     const text = ta.value;
-    if (wordCount) wordCount.textContent = countWords(text) + (countWords(text) === 1 ? ' word' : ' words');
-    if (charCount) charCount.textContent = text.length + (text.length === 1 ? ' character' : ' characters');
+    if (wordCount) wordCount.textContent = countWords(text) + ' ' + tr(countWords(text) === 1 ? 'word' : 'words');
+    if (charCount) charCount.textContent = text.length + ' ' + tr(text.length === 1 ? 'character' : 'characters');
   }
 
   function severityOf(m) {
@@ -96,13 +97,13 @@
   function showPopover(match, anchor) {
     if (!popover || !match) return;
     const sev = severityOf(match);
-    popSev.textContent = sev;
+    popSev.textContent = tr(sev);
     popSev.className = 'sev-label sev-' + sev;
     if (popTitle) {
       popTitle.textContent = match.rule_description || '';
       popTitle.hidden = !match.rule_description;
     }
-    popMsg.textContent = match.message || match.short_message || '(no message)';
+    popMsg.textContent = match.message || match.short_message || tr('(no message)');
     popSug.replaceChildren();
     const allSuggestions = Array.isArray(match.suggestions) ? match.suggestions : [];
     const suggestions = allSuggestions.slice(0, 12);
@@ -110,7 +111,7 @@
     if (!suggestions.length) {
       const empty = document.createElement('span');
       empty.className = 'popover-empty';
-      empty.textContent = 'No suggestions.';
+      empty.textContent = tr('No suggestions.');
       popSug.appendChild(empty);
     } else {
       suggestions.forEach((s) => {
@@ -144,10 +145,10 @@
 
   function updateDetectedDisplay() {
     const show = langSel && langSel.value === 'auto' && lastDetected;
-    if (autoOption) autoOption.textContent = show ? 'Auto-detect · ' + lastDetected : 'Auto-detect';
+    if (autoOption) autoOption.textContent = show ? tr('Auto-detect') + ' · ' + lastDetected : tr('Auto-detect');
     if (detectedEl) {
       detectedEl.hidden = !show;
-      detectedEl.textContent = show ? 'Detected: ' + lastDetected : '';
+      detectedEl.textContent = show ? tr('Detected:') + ' ' + lastDetected : '';
     }
   }
 
@@ -359,7 +360,7 @@
     if (!text.trim()) {
       const p = document.createElement('p');
       p.className = 'muted';
-      p.textContent = 'Nothing to preview.';
+      p.textContent = tr('Nothing to preview.');
       frag.appendChild(p);
       return frag;
     }
@@ -552,14 +553,14 @@
     card.className = 'match';
     const msg = document.createElement('div');
     msg.className = 'match-message';
-    msg.textContent = m.message || '(no message)';
+    msg.textContent = m.message || tr('(no message)');
     card.appendChild(msg);
     if (m.suggestions && m.suggestions.length > 0) {
       const sug = document.createElement('div');
       sug.className = 'match-suggestions';
       const label = document.createElement('span');
       label.className = 'muted suggestions-label';
-      label.textContent = 'Suggestions:';
+      label.textContent = tr('Suggestions:');
       sug.appendChild(label);
       m.suggestions.slice(0, 12).forEach((s) => {
         const chip = document.createElement('span');
@@ -589,7 +590,7 @@
     if (list.length === 0) {
       const p = document.createElement('p');
       p.className = 'muted';
-      p.textContent = 'No matches — no issues found.';
+      p.textContent = tr('No matches — no issues found.');
       resultsEl.replaceChildren(p);
       renderedMatchKeys = [];
       matchCardCache = new Map();
@@ -631,7 +632,7 @@
       try { data = await resp.json(); } catch (e) {}
       if (!resp.ok) {
         lastCheckOk = false;
-        showStatus('Request failed: ' + (data && data.error ? data.error : 'HTTP ' + resp.status), true);
+        showStatus(tr('Request failed:') + ' ' + (data && data.error ? data.error : 'HTTP ' + resp.status), true);
         return;
       }
       // Ignore stale responses if the user typed or changed language mid-request.
@@ -653,10 +654,10 @@
       lastCheckOk = true;
       if (newKey !== oldKey || lastHighlightedText !== text) renderHighlights();
       if (newKey !== oldKey) renderMatches(data);
-      showStatus('HTTP ' + data.status + ' · ' + elapsed + ' ms · ' + (data.language || '?') + ' · ' + count + ' match' + (count === 1 ? '' : 'es'), false);
+      showStatus('HTTP ' + data.status + ' · ' + elapsed + ' ms · ' + tr('language') + ' ' + (data.language || '?') + ' · ' + count + ' ' + tr(count === 1 ? 'match' : 'matches'), false);
     } catch (e) {
       lastCheckOk = false;
-      showStatus('Request failed: network or gateway error.', true);
+      showStatus(tr('Request failed: network or gateway error.'), true);
     } finally {
       checking = false;
     }

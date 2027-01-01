@@ -1,0 +1,31 @@
+{{define "statsbody"}}
+<div class="stats-grid">
+  <div class="stat"><span class="stat-value">{{.Stats.TotalWords}}</span><span class="meta">Total words</span></div>
+  <div class="stat"><span class="stat-value">{{.Stats.TotalChecks}}</span><span class="meta">Checks run</span></div>
+  <div class="stat"><span class="stat-value">{{.Stats.TotalErrors}}</span><span class="meta">Mistakes caught</span></div>
+</div>
+{{if .StatsIntro}}<p class="stats-summary">{{.StatsIntro}}</p>{{end}}
+{{if .Stats.Detailed}}
+  {{if .Stats.TopMistakes}}
+  <div class="mistakes-list" aria-label="Most common mistakes">
+    <span class="meta">Most common mistakes</span>
+    <ul class="mistake-list">
+      {{range .Stats.TopMistakes}}<li><span class="rule-label" data-rule="{{.Rule}}">{{.Rule}}</span><b>{{.Count}}</b></li>{{end}}
+    </ul>
+  </div>
+  {{else}}<p class="hint">No mistakes recorded yet.</p>{{end}}
+{{else}}
+  <p class="hint">Detailed stats are off. Only total words, checks and errors are stored.</p>
+{{end}}
+<div class="stats-charts">
+  <div class="stats-chart-card">
+    <h3>Words checked per day</h3>
+    <div class="stats-chart" data-chart="words" data-stats="{{.StatsJSON}}" aria-label="Words checked per day"></div>
+  </div>
+  <div class="stats-chart-card">
+    <h3>Mistakes found per day</h3>
+    <div class="stats-chart" data-chart="errors" data-stats="{{.StatsJSON}}" aria-label="Mistakes found per day"></div>
+  </div>
+</div>
+<p class="chart-legend">Daily totals (UTC)</p>
+{{end}}

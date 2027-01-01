@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.Lang}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PerfectLingua — Sign in</title>
-  <link rel="stylesheet" href="/static/style.css?v=4">
+  <link rel="stylesheet" href="/static/style.css?v=5">
 </head>
 <body class="login-page">
   <main class="login-card">
@@ -37,7 +37,16 @@
     </a>
     {{end}}
     <p class="login-foot">es-ES · ca-ES · en-AU</p>
+    <nav class="lang-switch login-links" aria-label="Language">
+      <a class="lang-link" data-lang="en" href="/lang/en">EN</a>
+      <a class="lang-link" data-lang="es" href="/lang/es">ES</a>
+      <a class="lang-link" data-lang="ca" href="/lang/ca">CA</a>
+      <span aria-hidden="true">·</span>
+      <a href="/privacy">Privacy</a>
+    </nav>
   </main>
-  <script src="/static/app.js?v=4" defer></script>
+  <script src="/i18n.js" defer></script>
+  <script src="/static/i18n-dom.js" defer></script>
+  <script src="/static/app.js?v=5" defer></script>
 </body>
 </html>

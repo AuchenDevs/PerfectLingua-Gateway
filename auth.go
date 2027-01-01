@@ -124,6 +124,7 @@ type Session struct {
 	CSRF            string
 	Expires         time.Time
 	PendingPassword bool
+	Lang            string
 }
 
 type SessionManager struct {
