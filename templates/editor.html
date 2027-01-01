@@ -4,8 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{.CSRF}}">
+  <meta name="user-name" content="{{.Username}}">
   <title>Editor — PerfectLingua</title>
-  <link rel="stylesheet" href="/static/style.css?v=8">
+  <link rel="stylesheet" href="/static/style.css?v=9">
+  <script src="/i18n.js"></script>
 </head>
 <body>
   {{template "topbar" .}}
@@ -65,12 +67,13 @@
         <h2 id="editor-results-heading">Issues</h2>
         <span id="editor-status" class="meta" role="status" aria-live="polite"></span>
       </div>
-      <div id="editor-results" class="results"></div>
+      <div id="editor-results" class="results">
+        <div class="empty-state"><strong>No errors found!</strong><span>The text is clean.</span></div>
+      </div>
     </section>
   </main>
-  <script src="/i18n.js" defer></script>
-  <script src="/static/i18n-dom.js" defer></script>
-  <script src="/static/app.js?v=8" defer></script>
-  <script src="/static/editor.js?v=5" defer></script>
+  <script src="/static/i18n-dom.js"></script>
+  <script src="/static/app.js?v=9" defer></script>
+  <script src="/static/editor.js?v=6" defer></script>
 </body>
 </html>

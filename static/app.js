@@ -131,6 +131,7 @@
   let debugLastOk = false;
   let debugPollTimer = 0;
   let debugMatchesKey = '';
+  let debugLastPayload = null;
 
   document.querySelectorAll('.sample-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -152,9 +153,14 @@
     if (!host) return;
     host.replaceChildren();
     if (!data.matches || data.matches.length === 0) {
-      const empty = document.createElement('p');
-      empty.className = 'muted';
-      empty.textContent = tr('No matches — no issues found.');
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      const strong = document.createElement('strong');
+      strong.textContent = tr('No errors found!');
+      const span = document.createElement('span');
+      span.textContent = tr('The text is clean.');
+      empty.appendChild(strong);
+      empty.appendChild(span);
       host.appendChild(empty);
       return;
     }
@@ -241,6 +247,24 @@
     right.appendChild(rightList);
     grid.appendChild(right);
     pgResults.appendChild(grid);
+
+    const primaryIds = new Set((data.matches || []).map((m) => m.rule_id || '?'));
+    const cmpList = cmp && Array.isArray(cmp.matches) ? cmp.matches : [];
+    const cmpIds = new Set(cmpList.map((m) => m.rule_id || '?'));
+    const onlyPrimary = [...primaryIds].filter((id) => !cmpIds.has(id));
+    const onlyCmp = [...cmpIds].filter((id) => !primaryIds.has(id));
+    const both = [...primaryIds].filter((id) => cmpIds.has(id));
+    const diffSummary = document.createElement('div');
+    diffSummary.className = 'diff-summary';
+    const addDiffRow = (label, ids) => {
+      const row = document.createElement('div');
+      row.textContent = label + ' ' + (ids.length ? ids.join(', ') : '—') + ' (' + ids.length + ')';
+      diffSummary.appendChild(row);
+    };
+    addDiffRow(tr('Only PerfectLingua:'), onlyPrimary);
+    addDiffRow(tr('Only LanguageTool:'), onlyCmp);
+    addDiffRow(tr('Both:'), both);
+    pgResults.appendChild(diffSummary);
   }
 
   async function runCheck() {
@@ -253,6 +277,7 @@
       showStatus('', false);
       if (pgResults) pgResults.replaceChildren();
       debugMatchesKey = '';
+      debugLastPayload = null;
       return;
     }
     const compare = !!(pgCompare && pgCompare.checked);
@@ -281,6 +306,17 @@
       debugLastChecked = text;
       debugLastOk = true;
       const cmp = compare ? data.compare : null;
+      debugLastPayload = {
+        language: data.language || language,
+        text: text,
+        perfectlingua: {
+          status: data.status,
+          elapsed_ms: data.elapsed_ms,
+          language: data.language,
+          matches: data.matches || []
+        },
+        compare: compare ? (data.compare || null) : null
+      };
       const key = JSON.stringify([data.matches || [], cmp]);
       if (key !== debugMatchesKey) {
         debugMatchesKey = key;
@@ -333,6 +369,73 @@
       debugLastChecked = null;
       debugLastOk = false;
       runCheck();
+    });
+  }
+
+  const pgCopyJson = document.getElementById('pg-copy-json');
+  const pgReportIssue = document.getElementById('pg-report-issue');
+
+  function flashCopied(button) {
+    const old = button.textContent;
+    button.textContent = tr('Copied');
+    setTimeout(() => { button.textContent = old; }, 1500);
+  }
+
+  function copyDebugText(text, button) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => flashCopied(button)).catch(() => {
+        fallbackCopy(text, button);
+      });
+      return;
+    }
+    fallbackCopy(text, button);
+  }
+
+  function fallbackCopy(text, button) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); flashCopied(button); } catch (e) {}
+    ta.remove();
+  }
+
+  if (pgCopyJson) {
+    pgCopyJson.addEventListener('click', () => {
+      if (!debugLastPayload) return;
+      copyDebugText(JSON.stringify(debugLastPayload, null, 2), pgCopyJson);
+    });
+  }
+
+  if (pgReportIssue) {
+    pgReportIssue.addEventListener('click', () => {
+      if (!debugLastPayload) return;
+      const p = debugLastPayload;
+      const lines = [];
+      lines.push('**Language:** ' + (p.language || '?'));
+      lines.push('');
+      lines.push('**Text:**');
+      lines.push(p.text.slice(0, 1500));
+      lines.push('');
+      const pl = p.perfectlingua || {};
+      const plMatches = Array.isArray(pl.matches) ? pl.matches : [];
+      lines.push('**PerfectLingua** (' + plMatches.length + ' matches):');
+      plMatches.forEach((m) => lines.push('- [' + (m.rule_id || '?') + '] ' + (m.message || '')));
+      if (p.compare) {
+        lines.push('');
+        if (p.compare.error) {
+          lines.push('**LanguageTool 6.8:** error: ' + p.compare.error);
+        } else {
+          const cm = Array.isArray(p.compare.matches) ? p.compare.matches : [];
+          lines.push('**LanguageTool 6.8** (' + cm.length + ' matches):');
+          cm.forEach((m) => lines.push('- [' + (m.rule_id || '?') + '] ' + (m.message || '')));
+        }
+      }
+      const title = 'Proofreading issue: ' + p.text.slice(0, 60);
+      const url = 'https://github.com/AuchenDevs/PerfectLingua-Gateway/issues/new?title=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(lines.join('\n'));
+      window.open(url, '_blank', 'noopener');
     });
   }
 

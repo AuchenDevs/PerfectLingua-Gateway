@@ -6,7 +6,8 @@
   <meta name="csrf-token" content="{{.CSRF}}">
   <meta name="user-admin" content="{{if .IsAdmin}}1{{else}}0{{end}}">
   <title>Debug — PerfectLingua</title>
-  <link rel="stylesheet" href="/static/style.css?v=8">
+  <script src="/i18n.js"></script>
+  <link rel="stylesheet" href="/static/style.css?v=9">
 </head>
 <body>
   {{template "topbar" .}}
@@ -18,6 +19,7 @@
       <p class="hint">Text is sent to the local engine for this request and is not stored. Debug checks do not count toward your stats.</p>
       <div class="samples" aria-label="Sample sentences">
         <button type="button" class="secondary sample-btn" data-sample="Recibí un mensage ayer. El niño juegan en el parque.">Spanish</button>
+        <button type="button" class="secondary sample-btn" data-sample="María y juan fueron a comprar margaritas el sábado">Spanish proofreading</button>
         <button type="button" class="secondary sample-btn" data-sample="Ten recordes? El nen van anar a casa.">Catalan</button>
         <button type="button" class="secondary sample-btn" data-sample="This are a colour test. I recieve teh parcel.">English (AU)</button>
       </div>
@@ -39,6 +41,10 @@
         <span id="pg-status" class="status-line" role="status" aria-live="polite"></span>
       </div>
       <div id="pg-results" class="results"></div>
+      <div class="button-row">
+        <button type="button" id="pg-copy-json" class="primary">Copy debug JSON</button>
+        <button type="button" id="pg-report-issue" class="secondary">Report issue</button>
+      </div>
     </section>
     <section class="panel" id="poll-settings" aria-labelledby="poll-settings-heading">
       <div class="panel-head">
@@ -54,8 +60,7 @@
       </div>
     </section>
   </main>
-  <script src="/i18n.js" defer></script>
-  <script src="/static/i18n-dom.js" defer></script>
-  <script src="/static/app.js?v=8" defer></script>
+  <script src="/static/i18n-dom.js"></script>
+  <script src="/static/app.js?v=9" defer></script>
 </body>
 </html>

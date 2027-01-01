@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{.CSRF}}">
   <title>Dashboard — PerfectLingua</title>
-  <link rel="stylesheet" href="/static/style.css?v=8">
+  <link rel="stylesheet" href="/static/style.css?v=9">
+  <script src="/i18n.js"></script>
 </head>
 <body>
   {{template "topbar" .}}
@@ -105,8 +106,7 @@
       {{template "statsbody" .}}
     </section>
   </main>
-  <script src="/i18n.js" defer></script>
-  <script src="/static/i18n-dom.js" defer></script>
-  <script src="/static/app.js?v=8" defer></script>
+  <script src="/static/i18n-dom.js"></script>
+  <script src="/static/app.js?v=9" defer></script>
 </body>
 </html>

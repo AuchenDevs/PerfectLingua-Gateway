@@ -465,9 +465,7 @@
   function clearIssues() {
     matches = [];
     renderHighlights();
-    if (resultsEl) resultsEl.replaceChildren();
-    renderedMatchKeys = [];
-    matchCardCache = new Map();
+    renderEmptyState();
     if (statusEl) { statusEl.textContent = ''; statusEl.classList.remove('error'); }
   }
 
@@ -572,6 +570,20 @@
     return card;
   }
 
+  function renderEmptyState() {
+    if (!resultsEl) return;
+    const box = document.createElement('div');
+    box.className = 'empty-state';
+    const strong = document.createElement('strong');
+    strong.textContent = tr('No errors found!');
+    const span = document.createElement('span');
+    span.textContent = tr('The text is clean.');
+    box.append(strong, span);
+    resultsEl.replaceChildren(box);
+    renderedMatchKeys = [];
+    matchCardCache = new Map();
+  }
+
   function renderMatches(data) {
     if (!resultsEl) return;
     const list = data.matches || [];
@@ -588,12 +600,7 @@
     });
     if (JSON.stringify(keys) === JSON.stringify(renderedMatchKeys)) return;
     if (list.length === 0) {
-      const p = document.createElement('p');
-      p.className = 'muted';
-      p.textContent = tr('No matches — no issues found.');
-      resultsEl.replaceChildren(p);
-      renderedMatchKeys = [];
-      matchCardCache = new Map();
+      renderEmptyState();
       return;
     }
     const nextCache = new Map();
@@ -717,6 +724,24 @@
     }
   }
   setupSplitter();
+  const userNameMeta = document.querySelector('meta[name="user-name"]');
+  const draftKey = 'ltEditorDraft:' + ((userNameMeta && userNameMeta.content) ? userNameMeta.content : 'default');
+  try {
+    const savedDraft = window.localStorage.getItem(draftKey);
+    if (savedDraft && !ta.value.trim()) ta.value = savedDraft;
+  } catch (e) {}
+  let draftTimer = 0;
+  const saveDraft = () => {
+    try {
+      if (ta.value) window.localStorage.setItem(draftKey, ta.value);
+      else window.localStorage.removeItem(draftKey);
+    } catch (e) {}
+  };
+  ta.addEventListener('input', () => {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraft, 300);
+  });
+  window.addEventListener('pagehide', saveDraft);
   updateCounts();
   updatePreview();
   updateDetectedDisplay();
