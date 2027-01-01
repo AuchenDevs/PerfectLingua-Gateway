@@ -111,6 +111,11 @@
     });
   });
   const currentLang = document.documentElement.lang || 'en';
+  document.addEventListener('click', (event) => {
+    document.querySelectorAll('.lang-menu[open]').forEach((menu) => {
+      if (!menu.contains(event.target)) menu.removeAttribute('open');
+    });
+  });
   document.querySelectorAll('.lang-link').forEach((link) => {
     if (link.dataset.lang === currentLang) link.classList.add('active');
   });

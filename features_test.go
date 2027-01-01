@@ -81,7 +81,7 @@ func TestGooglePopupOnboardingAndLanguage(t *testing.T) {
 		t.Fatal(err)
 	}
 	completeBody := readRespBody(t, r)
-	for _, want := range []string{`lang="ca"`, "Benvolgut/da, Test User", "Minimum 8 characters.", `minlength="8"`, "/privacy", "/i18n.js"} {
+	for _, want := range []string{`lang="ca"`, "Hola, Test User! Benvingut/da a PerfectLingua", "Minimum 8 characters.", `minlength="8"`, "/privacy", "/i18n.js"} {
 		if !strings.Contains(completeBody, want) {
 			t.Fatalf("complete page missing %q: %s", want, completeBody)
 		}
@@ -110,7 +110,7 @@ func TestGooglePopupOnboardingAndLanguage(t *testing.T) {
 		t.Fatal(err)
 	}
 	esBody := readRespBody(t, r)
-	if !strings.Contains(esBody, `lang="es"`) || !strings.Contains(esBody, "Bienvenido/a, Test User") || !strings.Contains(esBody, "Minimum 8 characters.") {
+	if !strings.Contains(esBody, `lang="es"`) || !strings.Contains(esBody, "¡Hola, Test User! Te damos la bienvenida a PerfectLingua") || !strings.Contains(esBody, "Minimum 8 characters.") {
 		t.Fatalf("Spanish onboarding page wrong: %s", esBody)
 	}
 }
@@ -257,5 +257,50 @@ func TestReplaceTokenRestoresStateOnSaveFailure(t *testing.T) {
 	}
 	if _, status := st.ValidateAndUse(secret, time.Now()); status != TokenActive {
 		t.Fatalf("old token no longer active: %v", status)
+	}
+}
+
+func TestRootEditorUsesSelectedLanguageAndLangMenu(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	_, ts := newTestServer(t, testConfig(t, upstream.URL))
+	client := newJarClient(t, false)
+	loginAdmin(t, ts, client)
+
+	resp, err := client.Get(ts.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	editorBody := readRespBody(t, resp)
+	for _, want := range []string{`/i18n.js`, `/static/i18n-dom.js`, `/static/editor.js?v=5`, `class="lang-menu"`, `href="/lang/en"`, `href="/lang/ca"`} {
+		if !strings.Contains(editorBody, want) {
+			t.Fatalf("editor page missing %q", want)
+		}
+	}
+	if !strings.Contains(editorBody, `<html lang="en"`) {
+		t.Fatalf("default editor lang wrong: %s", editorBody[:min(len(editorBody), 200)])
+	}
+	// Switch to Catalan and verify root editor renders the Catalan document language.
+	resp, err = client.Get(ts.URL + "/lang/ca?next=/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	resp, err = client.Get(ts.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	caBody := readRespBody(t, resp)
+	if !strings.Contains(caBody, `<html lang="ca"`) || !strings.Contains(caBody, `lang-code">CA`) {
+		t.Fatalf("root editor ignored language: %s", caBody[:min(len(caBody), 300)])
+	}
+	resp, err = client.Get(ts.URL + "/i18n.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if js := readRespBody(t, resp); !strings.Contains(js, `window.PL_LANG="ca"`) || !strings.Contains(js, "Corrector") {
+		t.Fatalf("root i18n dictionary not Catalan")
 	}
 }

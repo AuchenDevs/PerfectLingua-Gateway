@@ -76,7 +76,7 @@ func NewServer(cfg Config, store *Store, auth *Auth) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	privacyTmpl, err := template.ParseFS(webFS, "templates/privacy.html")
+	privacyTmpl, err := template.ParseFS(webFS, "templates/langmenu.html", "templates/privacy.html")
 	if err != nil {
 		return nil, err
 	}
@@ -310,6 +310,7 @@ type loginPageData struct {
 	Username      string
 	GoogleEnabled bool
 	Lang          string
+	LangNext      string
 }
 
 func (s *Server) ensureLoginCSRF(w http.ResponseWriter, r *http.Request) string {
@@ -347,6 +348,7 @@ type PageData struct {
 	Page     string
 	Flash    string
 	Lang     string
+	LangNext string
 }
 
 func (s *Server) pageData(sess *Session, page string) PageData {
@@ -354,7 +356,8 @@ func (s *Server) pageData(sess *Session, page string) PageData {
 }
 
 type privacyData struct {
-	Lang string
+	Lang     string
+	LangNext string
 }
 
 func (s *Server) handlePrivacy(w http.ResponseWriter, r *http.Request) {
@@ -366,7 +369,7 @@ func (s *Server) handlePrivacy(w http.ResponseWriter, r *http.Request) {
 	setPageSecurityHeaders(w)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	_ = s.privacyTmpl.ExecuteTemplate(w, "privacy.html", privacyData{Lang: requestLang(r)})
+	_ = s.privacyTmpl.ExecuteTemplate(w, "privacy.html", privacyData{Lang: requestLang(r), LangNext: "/privacy"})
 }
 
 func (s *Server) renderPage(w http.ResponseWriter, tmpl *template.Template, name string, status int, data any) {

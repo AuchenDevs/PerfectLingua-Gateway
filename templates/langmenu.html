@@ -1,0 +1,14 @@
+{{define "langmenu"}}
+<details class="lang-menu">
+  <summary aria-label="Language">
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg>
+    <span class="lang-code">{{if eq .Lang "ca"}}CA{{else if eq .Lang "es"}}ES{{else}}EN{{end}}</span>
+    <span class="lang-caret" aria-hidden="true">▾</span>
+  </summary>
+  <div class="lang-menu-pop" role="menu">
+    <a class="lang-link{{if eq .Lang "en"}} active{{end}}" data-lang="en" href="/lang/en{{if .LangNext}}?next={{.LangNext}}{{end}}" role="menuitem">English</a>
+    <a class="lang-link{{if eq .Lang "es"}} active{{end}}" data-lang="es" href="/lang/es{{if .LangNext}}?next={{.LangNext}}{{end}}" role="menuitem">Español</a>
+    <a class="lang-link{{if eq .Lang "ca"}} active{{end}}" data-lang="ca" href="/lang/ca{{if .LangNext}}?next={{.LangNext}}{{end}}" role="menuitem">Català</a>
+  </div>
+</details>
+{{end}}

@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{.CSRF}}">
   <title>Set password — PerfectLingua</title>
-  <link rel="stylesheet" href="/static/style.css?v=5">
+  <link rel="stylesheet" href="/static/style.css?v=6">
 </head>
 <body class="login-page">
+  <div class="auth-lang">{{template "langmenu" .}}</div>
   <main class="login-card">
     <div class="login-brand">
       <h1>PerfectLingua</h1>
@@ -36,16 +37,10 @@
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
       <button type="submit" class="secondary wide">Sign out</button>
     </form>
-    <nav class="lang-switch login-links" aria-label="Language">
-      <a class="lang-link" data-lang="en" href="/lang/en">EN</a>
-      <a class="lang-link" data-lang="es" href="/lang/es">ES</a>
-      <a class="lang-link" data-lang="ca" href="/lang/ca">CA</a>
-      <span aria-hidden="true">·</span>
-      <a href="/privacy">Privacy</a>
-    </nav>
+    <p class="login-foot"><a href="/privacy">Privacy</a></p>
   </main>
   <script src="/i18n.js" defer></script>
   <script src="/static/i18n-dom.js" defer></script>
-  <script src="/static/app.js?v=5" defer></script>
+  <script src="/static/app.js?v=6" defer></script>
 </body>
 </html>
