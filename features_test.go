@@ -274,7 +274,7 @@ func TestRootEditorUsesSelectedLanguageAndLangMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	editorBody := readRespBody(t, resp)
-	for _, want := range []string{`/i18n.js`, `/static/i18n-dom.js`, `/static/editor.js?v=6`, `class="lang-menu"`, `href="/lang/en"`, `href="/lang/ca"`} {
+	for _, want := range []string{`/i18n.js`, `/static/i18n-dom.js`, `/static/editor.js?v=7`, `class="lang-menu"`, `href="/lang/en"`, `href="/lang/ca"`} {
 		if !strings.Contains(editorBody, want) {
 			t.Fatalf("editor page missing %q", want)
 		}
@@ -374,7 +374,7 @@ func TestPrivacyHeaderAndNoFooter(t *testing.T) {
 	if strings.Index(body, "back-link") > strings.Index(body, "lang-menu") {
 		t.Fatal("back arrow should be left of language menu")
 	}
-	resp, err = http.Get(ts.URL + "/static/style.css?v=11")
+	resp, err = http.Get(ts.URL + "/static/style.css?v=12")
 	if err != nil {
 		t.Fatal(err)
 	}

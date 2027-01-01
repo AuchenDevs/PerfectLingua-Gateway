@@ -371,3 +371,5 @@ body.resizing { cursor: col-resize; user-select: none; }
 .topnav a:focus-visible { outline-offset: 2px; }
 .nav-underline { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; border-radius: 2px; background: var(--primary); pointer-events: none; opacity: 0; transform: translateX(0); transition: transform .22s cubic-bezier(.2, .7, .2, 1), width .22s cubic-bezier(.2, .7, .2, 1), opacity .15s ease; will-change: transform, width; }
 @media (prefers-reduced-motion: reduce) { .nav-underline { transition: opacity .15s ease; } }
+
+html.editor-booting .editor-container { visibility: hidden; }
