@@ -215,12 +215,15 @@ body.resizing { cursor: col-resize; user-select: none; }
 
 .password-wrap { display: flex; align-items: center; gap: .35rem; margin-top: .22rem; }
 .password-wrap input { flex: 1; min-width: 0; margin-top: 0; }
-.password-toggle { flex: 0 0 auto; padding: .35rem .55rem; font-size: .76rem; border: 1px solid var(--border); background: var(--field); color: var(--muted); border-radius: 6px; }
+.password-toggle { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 2.3rem; height: 2.3rem; padding: 0; font-size: 0; line-height: 0; border: 1px solid var(--border); background: var(--field); color: var(--muted); border-radius: 6px; }
+.password-toggle::before { content: ""; width: 1.05rem; height: 1.05rem; background-color: currentColor; -webkit-mask: url("/static/eye.svg") center / contain no-repeat; mask: url("/static/eye.svg") center / contain no-repeat; }
+.password-toggle[aria-pressed="true"]::before { -webkit-mask-image: url("/static/eye-off.svg"); mask-image: url("/static/eye-off.svg"); }
 .password-toggle:hover { color: var(--text); border-color: var(--secondary); }
-.edit-form .password-toggle { padding: .3rem .45rem; font-size: .72rem; }
+.edit-form .password-toggle { width: 1.9rem; height: 1.9rem; padding: 0; font-size: 0; }
 .login-divider { display: flex; align-items: center; gap: .6rem; margin: 1rem 0 .75rem; color: var(--muted); font-size: .78rem; }
 .login-divider::before, .login-divider::after { content: ""; flex: 1; height: 1px; background: var(--border-soft); }
-.google-btn { display: block; text-align: center; padding: .55rem .8rem; border: 1px solid var(--border); border-radius: 6px; background: var(--field); color: var(--text); font-weight: 600; font-size: .88rem; }
-.google-btn:hover { border-color: var(--secondary); color: var(--secondary); }
+.google-btn { display: flex; align-items: center; justify-content: center; gap: .55rem; width: 100%; padding: .58rem .8rem; border: 1px solid var(--border); border-radius: 6px; background: var(--field); color: var(--text); font-weight: 600; font-size: .88rem; }
+.google-btn:hover { border-color: var(--secondary); color: var(--secondary); background: var(--panel-deep); }
+.google-btn svg { width: 1.05rem; height: 1.05rem; flex: 0 0 auto; }
 .onboarding-logout { margin-top: .65rem; }
 
