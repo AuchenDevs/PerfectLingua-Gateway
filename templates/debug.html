@@ -6,7 +6,7 @@
   <meta name="csrf-token" content="{{.CSRF}}">
   <meta name="user-admin" content="{{if .IsAdmin}}1{{else}}0{{end}}">
   <title>Debug — PerfectLingua</title>
-  <link rel="stylesheet" href="/static/style.css?v=7">
+  <link rel="stylesheet" href="/static/style.css?v=8">
 </head>
 <body>
   {{template "topbar" .}}
@@ -15,7 +15,7 @@
       <div class="panel-head">
         <h2 id="playground-heading">Debug · Validation playground</h2>
       </div>
-      <p class="hint">Text is sent to the local engine for this request and is not stored. Checks add aggregate counts to your stats.</p>
+      <p class="hint">Text is sent to the local engine for this request and is not stored. Debug checks do not count toward your stats.</p>
       <div class="samples" aria-label="Sample sentences">
         <button type="button" class="secondary sample-btn" data-sample="Recibí un mensage ayer. El niño juegan en el parque.">Spanish</button>
         <button type="button" class="secondary sample-btn" data-sample="Ten recordes? El nen van anar a casa.">Catalan</button>
@@ -29,6 +29,9 @@
           <option value="en-AU">en-AU — English (Australian)</option>
         </select>
       </label>
+      {{if .CompareEnabled}}
+      <label class="checkbox-row compare-row"><input type="checkbox" id="pg-compare"> Compare with official LanguageTool 6.8</label>
+      {{end}}
       <label for="pg-text">Text to check</label>
       <textarea id="pg-text" rows="10" spellcheck="false" placeholder="Type or paste text, or load a sample…"></textarea>
       <div class="button-row">
@@ -53,6 +56,6 @@
   </main>
   <script src="/i18n.js" defer></script>
   <script src="/static/i18n-dom.js" defer></script>
-  <script src="/static/app.js?v=7" defer></script>
+  <script src="/static/app.js?v=8" defer></script>
 </body>
 </html>

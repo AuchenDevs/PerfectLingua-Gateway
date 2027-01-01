@@ -410,12 +410,13 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("password_set") == "1" {
 		data.Flash = "Password set. You can now sign in with your password too."
 	}
-	s.renderPage(w, s.editorTmpl, "editor.html", http.StatusOK, checkPageData{data, s.cfg.MaxPlaygroundTextBytes})
+	s.renderPage(w, s.editorTmpl, "editor.html", http.StatusOK, checkPageData{PageData: data, MaxTextBytes: s.cfg.MaxPlaygroundTextBytes})
 }
 
 type checkPageData struct {
 	PageData
-	MaxTextBytes int
+	MaxTextBytes   int
+	CompareEnabled bool
 }
 
 func loginLimitKeys(ip, username string) []string {
@@ -640,7 +641,7 @@ func (s *Server) handleDebug(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.TouchAccess(sess.Username, time.Now())
-	s.renderPage(w, s.debugTmpl, "debug.html", http.StatusOK, checkPageData{s.pageData(sess, "debug"), s.cfg.MaxPlaygroundTextBytes})
+	s.renderPage(w, s.debugTmpl, "debug.html", http.StatusOK, checkPageData{PageData: s.pageData(sess, "debug"), MaxTextBytes: s.cfg.MaxPlaygroundTextBytes, CompareEnabled: s.cfg.CompareUpstream != nil})
 }
 
 func (s *Server) renderDanger(w http.ResponseWriter, sess *Session, status int, errMsg, notice string) {
@@ -1137,6 +1138,7 @@ type playgroundRequest struct {
 	Language string `json:"language"`
 	Text     string `json:"text"`
 	Source   string `json:"source"`
+	Compare  bool   `json:"compare"`
 }
 
 type playgroundMatch struct {
@@ -1157,6 +1159,7 @@ type playgroundResponse struct {
 	ElapsedMS float64           `json:"elapsed_ms"`
 	Language  string            `json:"language"`
 	Matches   []playgroundMatch `json:"matches"`
+	Compare   *compareResponse  `json:"compare,omitempty"`
 }
 
 type upstreamCheckResponse struct {
@@ -1271,20 +1274,13 @@ func (s *Server) handlePlaygroundCheck(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "upstream response parse failed"})
 		return
 	}
-	out := playgroundResponse{Status: resp.StatusCode, ElapsedMS: float64(time.Since(start).Microseconds()) / 1000.0, Language: parsed.Language.Code, Matches: make([]playgroundMatch, 0, len(parsed.Matches))}
-	for _, m := range parsed.Matches {
-		pm := playgroundMatch{
-			RuleID: m.Rule.ID, RuleDescription: m.Rule.Description, Message: m.Message, Short: m.ShortMessage,
-			IssueType: m.Rule.IssueType, Category: m.Rule.Category.ID, CategoryName: m.Rule.Category.Name,
-			Offset: m.Offset, Length: m.Length, Suggestions: make([]string, 0, len(m.Replacements)),
-		}
-		for _, repl := range m.Replacements {
-			pm.Suggestions = append(pm.Suggestions, repl.Value)
-		}
-		out.Matches = append(out.Matches, pm)
-	}
+	out := playgroundResponse{Status: resp.StatusCode, ElapsedMS: float64(time.Since(start).Microseconds()) / 1000.0, Language: parsed.Language.Code, Matches: playgroundMatches(parsed)}
 	if req.Source != "debug" {
 		s.recordCheck(sess.Username, "session:"+sess.ID, req.Text, parsed.ruleIDs())
+	}
+	if req.Compare {
+		cmp := s.compareCheck(r.Context(), req.Language, req.Text)
+		out.Compare = &cmp
 	}
 	writeJSON(w, http.StatusOK, out)
 }

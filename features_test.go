@@ -374,12 +374,61 @@ func TestPrivacyHeaderAndNoFooter(t *testing.T) {
 	if strings.Index(body, "back-link") > strings.Index(body, "lang-menu") {
 		t.Fatal("back arrow should be left of language menu")
 	}
-	resp, err = http.Get(ts.URL + "/static/style.css?v=7")
+	resp, err = http.Get(ts.URL + "/static/style.css?v=8")
 	if err != nil {
 		t.Fatal(err)
 	}
 	css := readRespBody(t, resp)
 	if !strings.Contains(css, ".privacy-head .lang-menu { margin-left: auto; }") {
 		t.Fatal("privacy language menu is not right-aligned")
+	}
+}
+
+func TestDebugCompareOfficialLanguageTool(t *testing.T) {
+	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("{\"language\":{\"code\":\"es-ES\"},\"matches\":[{\"message\":\"primary\",\"shortMessage\":\"p\",\"offset\":0,\"length\":4,\"rule\":{\"id\":\"PRIMARY_RULE\"},\"replacements\":[]}]}"))
+	}))
+	defer primary.Close()
+	var gotLanguage, gotText, gotPath string
+	compare := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		_ = r.ParseForm()
+		gotLanguage = r.PostForm.Get("language")
+		gotText = r.PostForm.Get("text")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("{\"language\":{\"code\":\"es\"},\"matches\":[{\"message\":\"official\",\"shortMessage\":\"o\",\"offset\":0,\"length\":5,\"rule\":{\"id\":\"OFFICIAL_RULE\"},\"replacements\":[]}]}"))
+	}))
+	defer compare.Close()
+	cfg := testConfig(t, primary.URL)
+	compareURL, _ := url.Parse(compare.URL)
+	cfg.CompareUpstream = compareURL
+	srv, ts := newTestServer(t, cfg)
+	client := newJarClient(t, false)
+	csrf, _ := loginAdmin(t, ts, client)
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/dashboard/playground/check", strings.NewReader("{\"language\":\"es-ES\",\"text\":\"hola mundo\",\"source\":\"debug\",\"compare\":true}"))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRF-Token", csrf)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := readRespBody(t, resp)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "PRIMARY_RULE") || !strings.Contains(body, "OFFICIAL_RULE") || !strings.Contains(body, "\"compare\":{") {
+		t.Fatalf("compare response wrong: %d %s", resp.StatusCode, body)
+	}
+	if gotPath != "/v2/check" || gotLanguage != "es-ES" || gotText != "hola mundo" {
+		t.Fatalf("compare request wrong: path=%q language=%q text=%q", gotPath, gotLanguage, gotText)
+	}
+	if sum := srv.store.UserStatsSummary("admin", 30, time.Now()); sum.TotalChecks != 0 {
+		t.Fatalf("debug compare counted in stats: %+v", sum)
+	}
+	resp, err = client.Get(ts.URL + "/debug")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := readRespBody(t, resp)
+	if !strings.Contains(page, "id=\"pg-compare\"") || !strings.Contains(page, "Compare with official LanguageTool 6.8") {
+		t.Fatal("debug compare checkbox missing")
 	}
 }

@@ -122,6 +122,7 @@
 
   const pgText = document.getElementById('pg-text');
   const pgLang = document.getElementById('pg-language');
+  const pgCompare = document.getElementById('pg-compare');
   const pgCheck = document.getElementById('pg-check');
   const pgStatus = document.getElementById('pg-status');
   const pgResults = document.getElementById('pg-results');
@@ -146,14 +147,15 @@
     pgStatus.classList.toggle('error', isError);
   }
 
-  function renderMatches(data) {
-    if (!pgResults) return;
-    pgResults.replaceChildren();
+  function renderMatches(data, target) {
+    const host = target || pgResults;
+    if (!host) return;
+    host.replaceChildren();
     if (!data.matches || data.matches.length === 0) {
       const empty = document.createElement('p');
       empty.className = 'muted';
       empty.textContent = tr('No matches — no issues found.');
-      pgResults.appendChild(empty);
+      host.appendChild(empty);
       return;
     }
     data.matches.forEach((m) => {
@@ -181,8 +183,64 @@
         });
         card.appendChild(sug);
       }
-      pgResults.appendChild(card);
+      host.appendChild(card);
     });
+  }
+
+  function renderDebugResults(data, compareRequested) {
+    if (!pgResults) return;
+    if (!compareRequested) {
+      renderMatches(data, pgResults);
+      return;
+    }
+    pgResults.replaceChildren();
+    const grid = document.createElement('div');
+    grid.className = 'compare-grid';
+    const left = document.createElement('section');
+    left.className = 'compare-col'; // primary
+    const leftHead = document.createElement('h3');
+    leftHead.textContent = 'PerfectLingua';
+    const leftMeta = document.createElement('span');
+    leftMeta.className = 'meta';
+    leftMeta.textContent = (data.matches ? data.matches.length : 0) + ' ' + tr((data.matches && data.matches.length === 1) ? 'match' : 'matches');
+    leftHead.appendChild(document.createTextNode(' '));
+    leftHead.appendChild(leftMeta);
+    left.appendChild(leftHead);
+    const leftList = document.createElement('div');
+    leftList.className = 'compare-list';
+    renderMatches(data, leftList);
+    left.appendChild(leftList);
+    grid.appendChild(left);
+
+    const right = document.createElement('section');
+    right.className = 'compare-col';
+    const rightHead = document.createElement('h3');
+    rightHead.textContent = 'LanguageTool 6.8';
+    const cmp = data.compare;
+    const rightMeta = document.createElement('span');
+    rightMeta.className = 'meta';
+    rightHead.appendChild(document.createTextNode(' '));
+    rightHead.appendChild(rightMeta);
+    right.appendChild(rightHead);
+    const rightList = document.createElement('div');
+    rightList.className = 'compare-list';
+    if (!cmp) {
+      rightMeta.textContent = tr('not configured');
+      const p = document.createElement('p'); p.className = 'muted'; p.textContent = tr('comparison engine is not configured');
+      rightList.appendChild(p);
+    } else if (cmp.error) {
+      rightMeta.textContent = 'error';
+      const p = document.createElement('p'); p.className = 'muted'; p.textContent = cmp.error;
+      rightList.appendChild(p);
+    } else {
+      const count = Array.isArray(cmp.matches) ? cmp.matches.length : 0;
+      const cmpElapsed = typeof cmp.elapsed_ms === 'number' ? cmp.elapsed_ms.toFixed(1) + ' ms' : '';
+      rightMeta.textContent = count + ' ' + tr(count === 1 ? 'match' : 'matches') + (cmpElapsed ? ' · ' + cmpElapsed : '');
+      renderMatches({ matches: cmp.matches || [] }, rightList);
+    }
+    right.appendChild(rightList);
+    grid.appendChild(right);
+    pgResults.appendChild(grid);
   }
 
   async function runCheck() {
@@ -197,13 +255,14 @@
       debugMatchesKey = '';
       return;
     }
+    const compare = !!(pgCompare && pgCompare.checked);
     debugChecking = true;
     if (pgCheck) pgCheck.disabled = true;
     try {
       const resp = await fetch('/dashboard/playground/check', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-        body: JSON.stringify({ language: language, text: text, source: 'debug' }),
+        body: JSON.stringify({ language: language, text: text, source: 'debug', compare: compare }),
         credentials: 'same-origin'
       });
       let data = null;
@@ -221,12 +280,18 @@
       const elapsed = typeof data.elapsed_ms === 'number' ? data.elapsed_ms.toFixed(1) : '?';
       debugLastChecked = text;
       debugLastOk = true;
-      const key = JSON.stringify(data.matches || []);
+      const cmp = compare ? data.compare : null;
+      const key = JSON.stringify([data.matches || [], cmp]);
       if (key !== debugMatchesKey) {
         debugMatchesKey = key;
-        renderMatches(data);
+        renderDebugResults(data, compare);
       }
-      showStatus('HTTP ' + data.status + ' · ' + elapsed + ' ms · ' + tr('language') + ' ' + (data.language || '?') + ' · ' + (data.matches ? data.matches.length : 0) + ' ' + tr('matches'), false);
+      let statusText = 'PerfectLingua: HTTP ' + data.status + ' · ' + elapsed + ' ms · ' + tr('language') + ' ' + (data.language || '?') + ' · ' + (data.matches ? data.matches.length : 0) + ' ' + tr('matches');
+      if (compare) {
+        if (cmp && !cmp.error) statusText += ' · LanguageTool 6.8: HTTP ' + cmp.status + ' · ' + (typeof cmp.elapsed_ms === 'number' ? cmp.elapsed_ms.toFixed(1) : '?') + ' ms · ' + (cmp.matches ? cmp.matches.length : 0) + ' ' + tr('matches');
+        else statusText += ' · LanguageTool 6.8: ' + (cmp && cmp.error ? cmp.error : tr('not configured'));
+      }
+      showStatus(statusText, false);
     } catch (e) {
       debugLastOk = false;
       showStatus(tr('Request failed: network or gateway error.'), true);
@@ -261,6 +326,13 @@
     pgLang.addEventListener('change', () => {
       debugLastChecked = null;
       debugLastOk = false;
+    });
+  }
+  if (pgCompare) {
+    pgCompare.addEventListener('change', () => {
+      debugLastChecked = null;
+      debugLastOk = false;
+      runCheck();
     });
   }
 
