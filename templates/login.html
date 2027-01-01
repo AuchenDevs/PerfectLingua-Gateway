@@ -3,16 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/png" href="/static/PL.png">
   <title>PerfectLingua — Sign in</title>
-  <link rel="stylesheet" href="/static/style.css?v=9">
+  <link rel="stylesheet" href="/static/style.css?v=10">
   <script src="/i18n.js"></script>
 </head>
 <body class="login-page">
   <div class="auth-lang">{{template "langmenu" .}}</div>
   <main class="login-card">
     <div class="login-brand">
-      <h1>PerfectLingua</h1>
-      <p class="muted">Private proofreading gateway</p>
+      <img class="login-logo" src="/static/PL.png" alt="" width="48" height="48">
+      <div>
+        <h1>PerfectLingua</h1>
+        <p class="muted">Private proofreading gateway</p>
+      </div>
     </div>
     {{if .Error}}<div class="alert error" role="alert">{{.Error}}</div>{{end}}
     <form method="post" action="/login" autocomplete="on">

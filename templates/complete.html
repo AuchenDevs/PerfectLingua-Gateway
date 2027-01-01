@@ -3,17 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/png" href="/static/PL.png">
   <meta name="csrf-token" content="{{.CSRF}}">
   <title>Set password — PerfectLingua</title>
-  <link rel="stylesheet" href="/static/style.css?v=9">
+  <link rel="stylesheet" href="/static/style.css?v=10">
   <script src="/i18n.js"></script>
 </head>
 <body class="login-page">
   <div class="auth-lang">{{template "langmenu" .}}</div>
   <main class="login-card">
     <div class="login-brand">
-      <h1>PerfectLingua</h1>
-      <p class="muted"><span>Finish Google sign-up</span> · {{.Username}}</p>
+      <img class="login-logo" src="/static/PL.png" alt="" width="48" height="48">
+      <div>
+        <h1>PerfectLingua</h1>
+        <p class="muted"><span>Finish Google sign-up</span> · {{.Username}}</p>
+      </div>
     </div>
     {{if .Welcome}}<div class="alert success welcome-banner" role="status">{{.Welcome}}</div>{{end}}
     {{if .Error}}<div class="alert error" role="alert">{{.Error}}</div>{{end}}
