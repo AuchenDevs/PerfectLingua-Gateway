@@ -44,7 +44,6 @@
       btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'password-toggle';
-      btn.textContent = 'Show';
       btn.setAttribute('aria-label', 'Show password');
       btn.setAttribute('aria-pressed', 'false');
       wrap.appendChild(btn);
@@ -54,11 +53,41 @@
     btn.addEventListener('click', () => {
       const show = input.type === 'password';
       input.type = show ? 'text' : 'password';
-      btn.textContent = show ? 'Hide' : 'Show';
       btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
       btn.setAttribute('aria-pressed', show ? 'true' : 'false');
     });
   });
+
+  const googleBtn = document.querySelector('.google-btn');
+  if (googleBtn) {
+    googleBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      const width = 480;
+      const height = 640;
+      const left = window.screenX + Math.max(0, (window.outerWidth - width) / 2);
+      const top = window.screenY + Math.max(0, (window.outerHeight - height) / 2);
+      const popup = window.open(googleBtn.href, 'perfectlingua-google', `popup=yes,width=${width},height=${height},left=${left},top=${top}`);
+      if (!popup) {
+        window.location.href = googleBtn.href;
+        return;
+      }
+      const started = Date.now();
+      const timer = setInterval(async () => {
+        if (popup.closed || Date.now() - started > 300000) {
+          clearInterval(timer);
+          return;
+        }
+        try {
+          const res = await fetch('/auth/status', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+          if (res.ok && (await res.json()).authenticated) {
+            clearInterval(timer);
+            popup.close();
+            window.location.href = '/';
+          }
+        } catch (e) {}
+      }, 700);
+    });
+  }
 
   const pgText = document.getElementById('pg-text');
   const pgLang = document.getElementById('pg-language');

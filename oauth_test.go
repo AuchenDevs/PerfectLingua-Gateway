@@ -976,6 +976,32 @@ func TestStateMigrationReloadAndPendingSession(t *testing.T) {
 	}
 }
 
+func TestAuthStatusForPopupSignIn(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	cfg := testConfig(t, upstream.URL)
+	_, ts := newTestServer(t, cfg)
+	client := newJarClient(t, false)
+	resp, err := client.Get(ts.URL + "/auth/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := readRespBody(t, resp); body != `{"authenticated":false}` {
+		t.Fatalf("unexpected unauthenticated status: %q", body)
+	}
+	adminClient := newJarClient(t, false)
+	loginAdmin(t, ts, adminClient)
+	resp, err = adminClient.Get(ts.URL + "/auth/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := readRespBody(t, resp); body != `{"authenticated":true}` {
+		t.Fatalf("unexpected authenticated status: %q", body)
+	}
+}
+
 func TestEyeToggleAndPasswordFieldPresence(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -1000,7 +1026,7 @@ func TestEyeToggleAndPasswordFieldPresence(t *testing.T) {
 		t.Fatal(err)
 	}
 	js := readRespBody(t, resp)
-	for _, needle := range []string{"password-toggle", "Show password", "Hide password", "input.type = show ? 'text' : 'password'", "copy-generated-password"} {
+	for _, needle := range []string{"password-toggle", "Show password", "Hide password", "input.type = show ? 'text' : 'password'", "copy-generated-password", "/auth/status", "window.open"} {
 		if !strings.Contains(js, needle) {
 			t.Fatalf("app.js missing %q", needle)
 		}

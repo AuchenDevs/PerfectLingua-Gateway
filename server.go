@@ -110,6 +110,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/logout", s.handleLogout)
 	mux.HandleFunc("/auth/google/start", s.handleGoogleStart)
 	mux.HandleFunc("/auth/google/callback", s.handleGoogleCallback)
+	mux.HandleFunc("/auth/status", s.handleAuthStatus)
 	mux.HandleFunc("/auth/complete", s.handleCompletePassword)
 	mux.HandleFunc("/dashboard", s.handleDashboard)
 	mux.HandleFunc("/dashboard/tokens/create", s.handleCreateToken)
@@ -238,6 +239,19 @@ func (s *Server) currentSession(r *http.Request) *Session {
 		return nil
 	}
 	return s.sessions.Get(c.Value)
+}
+
+func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	sess := s.currentSession(r)
+	auth := sess != nil && !sess.PendingPassword
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fmt.Fprintf(w, `{"authenticated":%t}`, auth)
 }
 
 type loginPageData struct {
