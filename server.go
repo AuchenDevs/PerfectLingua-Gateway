@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,8 @@ type Server struct {
 	rateLimiter  *TokenLimiter
 	client       *http.Client
 	sem          chan struct{}
+	checks       *checkTracker
+	flashes      flashStore
 	loginTmpl    *template.Template
 	dashTmpl     *template.Template
 	editorTmpl   *template.Template
@@ -92,6 +95,8 @@ func NewServer(cfg Config, store *Store, auth *Auth) (*Server, error) {
 		rateLimiter:  NewTokenLimiter(cfg.TokenRatePerMin, cfg.TokenBurst),
 		client:       client,
 		sem:          make(chan struct{}, cfg.Concurrency),
+		checks:       newCheckTracker(),
+		flashes:      flashStore{m: make(map[string]flash)},
 		loginTmpl:    loginTmpl,
 		dashTmpl:     dashTmpl,
 		editorTmpl:   editorTmpl,
@@ -110,6 +115,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/logout", s.handleLogout)
 	mux.HandleFunc("/auth/google/start", s.handleGoogleStart)
 	mux.HandleFunc("/auth/google/callback", s.handleGoogleCallback)
+	mux.HandleFunc("/auth/google/link", s.handleGoogleLink)
+	mux.HandleFunc("/auth/google/unlink", s.handleGoogleUnlink)
 	mux.HandleFunc("/auth/status", s.handleAuthStatus)
 	mux.HandleFunc("/auth/complete", s.handleCompletePassword)
 	mux.HandleFunc("/dashboard", s.handleDashboard)
@@ -126,6 +133,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/dashboard/users/update", s.handleUpdateUser)
 	mux.HandleFunc("/dashboard/users/delete", s.handleDeleteUser)
 	mux.HandleFunc("/dashboard/users/generate-password", s.handleGeneratePassword)
+	mux.HandleFunc("/dashboard/users/role", s.handleUserRole)
+	mux.HandleFunc("/dashboard/admin/tokens/revoke", s.handleAdminRevokeToken)
 	mux.HandleFunc("/dashboard/playground/check", s.handlePlaygroundCheck)
 	staticHandler := http.StripPrefix("/static/", s.staticFS)
 	mux.Handle("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -134,6 +143,9 @@ func (s *Server) Routes() http.Handler {
 		staticHandler.ServeHTTP(w, r)
 	}))
 	mux.HandleFunc("/api/", s.handleAPI)
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "ok\n")
+	})
 	return mux
 }
 
@@ -142,6 +154,9 @@ func (s *Server) AccessLog(next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w}
 		next.ServeHTTP(rec, r)
+		if r.URL.Path == "/healthz" {
+			return
+		}
 		status := rec.status
 		if status == 0 {
 			status = 200
@@ -174,6 +189,10 @@ func (r *statusRecorder) Write(p []byte) (int, error) {
 }
 
 func redactPath(p string) string {
+	// A doubled slash still carries a token on its way to the mux's redirect.
+	if clean := path.Clean("/" + p); strings.HasPrefix(clean, "/api/") {
+		p = clean
+	}
 	if !strings.HasPrefix(p, "/api/") {
 		return p
 	}
@@ -189,13 +208,25 @@ func (s *Server) clientIP(r *http.Request) string {
 	if err != nil {
 		host = r.RemoteAddr
 	}
+	// Only a proxy on this host (or on the container network) may speak for a client.
 	ip := net.ParseIP(host)
-	if s.cfg.TrustCFHeaders && ip != nil && ip.IsLoopback() {
-		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
-			if parsed := net.ParseIP(cf); parsed != nil {
-				return parsed.String()
-			}
+	if ip == nil || !(ip.IsLoopback() || s.cfg.AllowNonLoopback && ip.IsPrivate()) {
+		return host
+	}
+	claimed := ""
+	switch {
+	case s.cfg.TrustCFHeaders:
+		claimed = r.Header.Get("CF-Connecting-IP")
+	case s.cfg.TrustForwardedFor:
+		// The last entry of the last header is the one our proxy added; clients
+		// control the rest.
+		if v := r.Header.Values("X-Forwarded-For"); len(v) > 0 {
+			claimed = v[len(v)-1]
+			claimed = claimed[strings.LastIndexByte(claimed, ',')+1:]
 		}
+	}
+	if parsed := net.ParseIP(strings.TrimSpace(claimed)); parsed != nil {
+		return parsed.String()
 	}
 	return host
 }
@@ -339,7 +370,12 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("password_set") == "1" {
 		data.Flash = "Password set. You can now sign in with your password too."
 	}
-	s.renderPage(w, s.editorTmpl, "editor.html", http.StatusOK, struct{ PageData }{data})
+	s.renderPage(w, s.editorTmpl, "editor.html", http.StatusOK, checkPageData{data, s.cfg.MaxPlaygroundTextBytes})
+}
+
+type checkPageData struct {
+	PageData
+	MaxTextBytes int
 }
 
 func loginLimitKeys(ip, username string) []string {
@@ -381,7 +417,6 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.auth.Verify(username, password) {
-		s.loginLimiter.Fail(keys, time.Now())
 		log.Printf("login failed client_ip=%s", ip)
 		s.renderLogin(w, r, http.StatusUnauthorized, "Invalid username or password.", username)
 		return
@@ -455,6 +490,8 @@ type DashboardData struct {
 
 type AdminData struct {
 	PageData
+	Error             string
+	Notice            string
 	Users             []UserView
 	Tokens            []TokenView
 	Stats             StatsSummary
@@ -465,6 +502,9 @@ type AdminData struct {
 
 type DangerData struct {
 	PageData
+	GoogleEnabled  bool
+	GoogleEmail    string
+	LinkReady      bool
 	BasicStatsOnly bool
 	Error          string
 	Notice         string
@@ -518,12 +558,8 @@ func (s *Server) dashboardData(sess *Session, newURL, newLabel, errMsg, notice s
 	}
 }
 
-func (s *Server) renderDashboard(w http.ResponseWriter, sess *Session, status int, newURL, newLabel, errMsg string) {
-	s.renderDashboardNotice(w, sess, status, newURL, newLabel, errMsg, "")
-}
-
-func (s *Server) renderDashboardNotice(w http.ResponseWriter, sess *Session, status int, newURL, newLabel, errMsg, notice string) {
-	s.renderPage(w, s.dashTmpl, "dashboard.html", status, s.dashboardData(sess, newURL, newLabel, errMsg, notice))
+func (s *Server) renderDashboardError(w http.ResponseWriter, sess *Session, status int, errMsg string) {
+	s.renderPage(w, s.dashTmpl, "dashboard.html", status, s.dashboardData(sess, "", "", errMsg, ""))
 }
 
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
@@ -541,7 +577,8 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.TouchAccess(sess.Username, time.Now())
-	s.renderDashboard(w, sess, http.StatusOK, "", "", "")
+	f := s.takeFlash(sess)
+	s.renderPage(w, s.dashTmpl, "dashboard.html", http.StatusOK, s.dashboardData(sess, f.TokenURL, f.TokenLabel, f.Error, f.Notice))
 }
 
 func (s *Server) handleDebug(w http.ResponseWriter, r *http.Request) {
@@ -559,13 +596,15 @@ func (s *Server) handleDebug(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.TouchAccess(sess.Username, time.Now())
-	s.renderPage(w, s.debugTmpl, "debug.html", http.StatusOK, struct{ PageData }{s.pageData(sess, "debug")})
+	s.renderPage(w, s.debugTmpl, "debug.html", http.StatusOK, checkPageData{s.pageData(sess, "debug"), s.cfg.MaxPlaygroundTextBytes})
 }
 
 func (s *Server) renderDanger(w http.ResponseWriter, sess *Session, status int, errMsg, notice string) {
 	s.renderPage(w, s.dangerTmpl, "danger.html", status, DangerData{
 		PageData: s.pageData(sess, "danger"), BasicStatsOnly: s.store.IsBasicStatsOnly(sess.Username),
-		Error: errMsg, Notice: notice,
+		GoogleEnabled: s.cfg.GoogleEnabled, GoogleEmail: s.store.UserEmail(sess.Username),
+		LinkReady: !s.popFlash(linkKey(sess), false).expires.IsZero(),
+		Error:     errMsg, Notice: notice,
 	})
 }
 
@@ -584,7 +623,8 @@ func (s *Server) handleDanger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.TouchAccess(sess.Username, time.Now())
-	s.renderDanger(w, sess, http.StatusOK, "", "")
+	f := s.takeFlash(sess)
+	s.renderDanger(w, sess, http.StatusOK, f.Error, f.Notice)
 }
 
 func (s *Server) handleStatsToggle(w http.ResponseWriter, r *http.Request) {
@@ -625,7 +665,22 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.TouchAccess(sess.Username, time.Now())
-	s.renderPage(w, s.adminTmpl, "admin.html", http.StatusOK, s.adminData(sess))
+	f := s.takeFlash(sess)
+	data := s.adminData(sess)
+	data.Error, data.Notice = f.Error, f.Notice
+	data.GeneratedUsername, data.GeneratedPassword = f.GeneratedUsername, f.GeneratedPassword
+	s.renderPage(w, s.adminTmpl, "admin.html", http.StatusOK, data)
+}
+
+func (s *Server) renderAdminError(w http.ResponseWriter, sess *Session, status int, errMsg string) {
+	data := s.adminData(sess)
+	data.Error = errMsg
+	s.renderPage(w, s.adminTmpl, "admin.html", status, data)
+}
+
+func (s *Server) redirectAdmin(w http.ResponseWriter, r *http.Request, sess *Session, f flash) {
+	s.setFlash(sess, f)
+	http.Redirect(w, r, "/dashboard/admin", http.StatusSeeOther)
 }
 
 func (s *Server) adminData(sess *Session) AdminData {
@@ -671,23 +726,35 @@ func (s *Server) adminData(sess *Session) AdminData {
 }
 
 func (s *Server) requirePostCSRF(w http.ResponseWriter, r *http.Request) *Session {
+	return s.requirePost(w, r, 64*1024, func(status int, msg string) {
+		if status == http.StatusUnauthorized {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		http.Error(w, msg, status)
+	})
+}
+
+// requirePost runs the checks every state-changing request needs and reports
+// failures through fail, so pages can redirect and scripts can get JSON.
+func (s *Server) requirePost(w http.ResponseWriter, r *http.Request, maxBody int64, fail func(status int, msg string)) *Session {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		fail(http.StatusMethodNotAllowed, "method not allowed")
 		return nil
 	}
 	sess := s.currentSession(r)
 	if sess == nil {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		fail(http.StatusUnauthorized, "session expired")
 		return nil
 	}
 	if sess.PendingPassword && r.URL.Path != "/logout" && r.URL.Path != "/auth/complete" {
-		http.Error(w, "password setup required", http.StatusForbidden)
+		fail(http.StatusForbidden, "password setup required")
 		return nil
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 64*1024)
+	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	if !s.verifyCSRF(r, sess) {
-		http.Error(w, "invalid CSRF token", http.StatusForbidden)
+		fail(http.StatusForbidden, "invalid CSRF token")
 		return nil
 	}
 	return sess
@@ -705,18 +772,31 @@ func (s *Server) requireAdminCSRF(w http.ResponseWriter, r *http.Request) *Sessi
 	return sess
 }
 
-func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
-	sess := s.requirePostCSRF(w, r)
-	if sess == nil {
-		return
+// confirmPassword checks the current_password field of a settings form and
+// answers the request itself when it is wrong.
+func (s *Server) confirmPassword(w http.ResponseWriter, r *http.Request, sess *Session) bool {
+	keys := []string{"password:" + sess.Username}
+	if allowed, retry := s.loginLimiter.Allow(keys, time.Now()); !allowed {
+		w.Header().Set("Retry-After", strconv.Itoa(retry))
+		s.renderDanger(w, sess, http.StatusTooManyRequests, "Too many attempts. Try again later.", "")
+		return false
 	}
 	current := r.PostFormValue("current_password")
-	password := r.PostFormValue("new_password")
-	confirm := r.PostFormValue("new_password_confirm")
-	if !s.auth.Verify(sess.Username, current) {
+	if len(current) > 1024 || !s.auth.Verify(sess.Username, current) {
 		s.renderDanger(w, sess, http.StatusBadRequest, "Current password is incorrect.", "")
+		return false
+	}
+	s.loginLimiter.Success(keys)
+	return true
+}
+
+func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	sess := s.requirePostCSRF(w, r)
+	if sess == nil || !s.confirmPassword(w, r, sess) {
 		return
 	}
+	password := r.PostFormValue("new_password")
+	confirm := r.PostFormValue("new_password_confirm")
 	if password != confirm {
 		s.renderDanger(w, sess, http.StatusBadRequest, "New passwords do not match.", "")
 		return
@@ -734,9 +814,20 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		s.renderDanger(w, sess, http.StatusInternalServerError, "Could not change password.", "")
 		return
 	}
-	s.sessions.DeleteUserSessions(sess.Username, sess.ID)
+	notice := "Password changed. Other sessions were signed out."
+	err = s.sessions.DeleteUserSessions(sess.Username, sess.ID)
+	if err == nil && r.PostFormValue("revoke_tokens") != "" {
+		var n int
+		n, err = s.store.RevokeUserTokens(sess.Username)
+		notice += fmt.Sprintf(" Device tokens revoked: %d.", n)
+	}
 	log.Printf("password changed username=%s", sess.Username)
-	s.renderDanger(w, sess, http.StatusOK, "", "Password changed.")
+	if err != nil {
+		s.renderDanger(w, sess, http.StatusInternalServerError, "Password changed, but old sessions or tokens could not be ended. Try again.", "")
+		return
+	}
+	s.setFlash(sess, flash{Notice: notice})
+	http.Redirect(w, r, "/danger", http.StatusSeeOther)
 }
 
 func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
@@ -748,25 +839,39 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	password := r.PostFormValue("password")
 	confirm := r.PostFormValue("password_confirm")
 	if password != confirm {
-		s.renderDashboard(w, sess, http.StatusBadRequest, "", "", "Passwords do not match.")
+		s.renderAdminError(w, sess, http.StatusBadRequest, "Passwords do not match.")
 		return
 	}
 	if err := validateNewPassword(password); err != nil {
-		s.renderDashboard(w, sess, http.StatusBadRequest, "", "", "Could not create user: "+err.Error())
+		s.renderAdminError(w, sess, http.StatusBadRequest, "Could not create user: "+err.Error())
 		return
 	}
 	phc, err := hashPassword(password)
 	if err != nil {
-		s.renderDashboard(w, sess, http.StatusInternalServerError, "", "", "Could not hash password.")
+		s.renderAdminError(w, sess, http.StatusInternalServerError, "Could not hash password.")
 		return
 	}
 	rec, err := s.store.CreateUser(username, phc)
 	if err != nil {
-		s.renderDashboard(w, sess, http.StatusBadRequest, "", "", "Could not create user: "+err.Error())
+		s.renderAdminError(w, sess, http.StatusBadRequest, "Could not create user: "+err.Error())
 		return
 	}
 	log.Printf("user created username=%s by=%s", rec.Username, sess.Username)
-	http.Redirect(w, r, "/dashboard/admin#users", http.StatusSeeOther)
+	s.redirectAdmin(w, r, sess, flash{Notice: "User " + rec.Username + " created."})
+}
+
+// endAccess signs a user out everywhere, revokes their device tokens and detaches
+// a Google account they linked themselves. It runs whenever an administrator
+// replaces a password.
+func (s *Server) endAccess(username string) error {
+	if err := s.sessions.DeleteUserSessions(username, ""); err != nil {
+		return err
+	}
+	if err := s.store.DropLinkedGoogle(username); err != nil {
+		return err
+	}
+	_, err := s.store.RevokeUserTokens(username)
+	return err
 }
 
 func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
@@ -774,44 +879,46 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	if sess == nil {
 		return
 	}
-	oldUsername := r.PostFormValue("old_username")
+	oldUsername := strings.TrimSpace(r.PostFormValue("old_username"))
 	newUsername := r.PostFormValue("username")
-	if strings.TrimSpace(oldUsername) == sess.Username {
-		s.renderDashboard(w, sess, http.StatusBadRequest, "", "", "Use Change password for your own account.")
+	if oldUsername == sess.Username {
+		s.renderAdminError(w, sess, http.StatusBadRequest, "Use Change password for your own account.")
 		return
 	}
 	password := r.PostFormValue("new_password")
 	confirm := r.PostFormValue("new_password_confirm")
 	if password != confirm {
-		s.renderDashboard(w, sess, http.StatusBadRequest, "", "", "New passwords do not match.")
+		s.renderAdminError(w, sess, http.StatusBadRequest, "New passwords do not match.")
 		return
 	}
 	var phc string
 	if password != "" {
 		if err := validateNewPassword(password); err != nil {
-			s.renderDashboard(w, sess, http.StatusBadRequest, "", "", "Could not update user: "+err.Error())
+			s.renderAdminError(w, sess, http.StatusBadRequest, "Could not update user: "+err.Error())
 			return
 		}
 		var err error
 		phc, err = hashPassword(password)
 		if err != nil {
-			s.renderDashboard(w, sess, http.StatusInternalServerError, "", "", "Could not hash password.")
+			s.renderAdminError(w, sess, http.StatusInternalServerError, "Could not hash password.")
 			return
 		}
 	}
 	updated, err := s.store.UpdateUser(oldUsername, newUsername, phc)
 	if err != nil {
-		s.renderDashboard(w, sess, http.StatusBadRequest, "", "", "Could not update user: "+err.Error())
+		s.renderAdminError(w, sess, http.StatusBadRequest, "Could not update user: "+err.Error())
 		return
 	}
-	if updated.Username != oldUsername {
-		s.sessions.RenameUser(oldUsername, updated.Username)
-	}
-	if phc != "" {
-		s.sessions.DeleteUserSessions(updated.Username, sess.ID)
-	}
 	log.Printf("user updated username=%s by=%s", updated.Username, sess.Username)
-	http.Redirect(w, r, "/dashboard/admin#users", http.StatusSeeOther)
+	notice := "User " + updated.Username + " updated."
+	if phc != "" {
+		if err := s.endAccess(updated.Username); err != nil {
+			s.renderAdminError(w, sess, http.StatusInternalServerError, "Password changed, but old sessions or tokens could not be ended.")
+			return
+		}
+		notice += " Their sessions and device tokens were ended."
+	}
+	s.redirectAdmin(w, r, sess, flash{Notice: notice})
 }
 
 func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
@@ -821,16 +928,52 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	}
 	username := strings.TrimSpace(r.PostFormValue("username"))
 	if username == sess.Username {
-		s.renderDashboard(w, sess, http.StatusBadRequest, "", "", "You cannot delete the account you are signed in with.")
+		s.renderAdminError(w, sess, http.StatusBadRequest, "You cannot delete the account you are signed in with.")
 		return
 	}
 	if err := s.store.DeleteUser(username); err != nil {
-		s.renderDashboard(w, sess, http.StatusBadRequest, "", "", "Could not delete user: "+err.Error())
+		s.renderAdminError(w, sess, http.StatusBadRequest, "Could not delete user: "+err.Error())
 		return
 	}
-	s.sessions.DeleteUserSessions(username, "")
 	log.Printf("user deleted username=%s by=%s", username, sess.Username)
-	http.Redirect(w, r, "/dashboard/admin#users", http.StatusSeeOther)
+	s.redirectAdmin(w, r, sess, flash{Notice: "User " + username + " deleted."})
+}
+
+func (s *Server) handleUserRole(w http.ResponseWriter, r *http.Request) {
+	sess := s.requireAdminCSRF(w, r)
+	if sess == nil {
+		return
+	}
+	username := strings.TrimSpace(r.PostFormValue("username"))
+	admin := r.PostFormValue("admin") == "1"
+	if username == sess.Username {
+		s.renderAdminError(w, sess, http.StatusBadRequest, "You cannot change your own role.")
+		return
+	}
+	if err := s.store.SetAdmin(username, admin); err != nil {
+		s.renderAdminError(w, sess, http.StatusBadRequest, "Could not change role: "+err.Error())
+		return
+	}
+	log.Printf("role changed username=%s admin=%t by=%s", username, admin, sess.Username)
+	notice := username + " is now an administrator."
+	if !admin {
+		notice = username + " is no longer an administrator."
+	}
+	s.redirectAdmin(w, r, sess, flash{Notice: notice})
+}
+
+func (s *Server) handleAdminRevokeToken(w http.ResponseWriter, r *http.Request) {
+	sess := s.requireAdminCSRF(w, r)
+	if sess == nil {
+		return
+	}
+	id := strings.TrimSpace(r.PostFormValue("id"))
+	if err := s.store.RevokeToken("", id); err != nil {
+		s.renderAdminError(w, sess, http.StatusBadRequest, "Could not revoke token: "+err.Error())
+		return
+	}
+	log.Printf("token revoked id=%s by_admin=%s", id, sess.Username)
+	s.redirectAdmin(w, r, sess, flash{Notice: "Token revoked."})
 }
 
 func (s *Server) handleGeneratePassword(w http.ResponseWriter, r *http.Request) {
@@ -839,36 +982,31 @@ func (s *Server) handleGeneratePassword(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	username := strings.TrimSpace(r.PostFormValue("username"))
-	if username == "" {
-		data := s.adminData(sess)
-		s.renderPage(w, s.adminTmpl, "admin.html", http.StatusBadRequest, data)
-		return
-	}
-	if _, ok := s.store.GetUserPHC(username); !ok {
-		s.renderPage(w, s.adminTmpl, "admin.html", http.StatusBadRequest, s.adminData(sess))
+	if username == sess.Username {
+		s.renderAdminError(w, sess, http.StatusBadRequest, "Use Change password for your own account.")
 		return
 	}
 	password, err := generateStrongPassword()
 	if err != nil {
-		s.renderPage(w, s.adminTmpl, "admin.html", http.StatusInternalServerError, s.adminData(sess))
+		s.renderAdminError(w, sess, http.StatusInternalServerError, "Could not generate a password.")
 		return
 	}
 	phc, err := hashPassword(password)
 	if err != nil {
-		s.renderPage(w, s.adminTmpl, "admin.html", http.StatusInternalServerError, s.adminData(sess))
+		s.renderAdminError(w, sess, http.StatusInternalServerError, "Could not hash password.")
 		return
 	}
 	updated, err := s.store.UpdateUser(username, username, phc)
 	if err != nil {
-		s.renderPage(w, s.adminTmpl, "admin.html", http.StatusBadRequest, s.adminData(sess))
+		s.renderAdminError(w, sess, http.StatusBadRequest, "Could not generate a password: "+err.Error())
 		return
 	}
-	s.sessions.DeleteUserSessions(updated.Username, sess.ID)
 	log.Printf("password generated username=%s by=%s", updated.Username, sess.Username)
-	data := s.adminData(sess)
-	data.GeneratedUsername = updated.Username
-	data.GeneratedPassword = password
-	s.renderPage(w, s.adminTmpl, "admin.html", http.StatusOK, data)
+	f := flash{GeneratedUsername: updated.Username, GeneratedPassword: password}
+	if err := s.endAccess(updated.Username); err != nil {
+		f.Error = "Password changed, but old sessions or tokens could not be ended."
+	}
+	s.redirectAdmin(w, r, sess, f)
 }
 
 func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
@@ -881,19 +1019,23 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 	if v := strings.TrimSpace(r.PostFormValue("expiry_days")); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			s.renderDashboard(w, sess, http.StatusBadRequest, "", "", "Expiry days must be a number.")
+			s.renderDashboardError(w, sess, http.StatusBadRequest, "Expiry days must be a number.")
 			return
 		}
 		expiryDays = n
 	}
 	rec, secret, err := s.store.CreateToken(sess.Username, label, expiryDays)
 	if err != nil {
-		s.renderDashboard(w, sess, http.StatusBadRequest, "", "", "Could not create token: "+err.Error())
+		s.renderDashboardError(w, sess, http.StatusBadRequest, "Could not create token: "+err.Error())
 		return
 	}
-	urlStr := s.cfg.PublicOrigin + "/api/" + secret + "/v2"
 	log.Printf("token created id=%s by=%s", rec.ID, sess.Username)
-	s.renderDashboard(w, sess, http.StatusOK, urlStr, rec.Label, "")
+	s.showToken(w, r, sess, rec, secret)
+}
+
+func (s *Server) showToken(w http.ResponseWriter, r *http.Request, sess *Session, rec TokenRecord, secret string) {
+	s.setFlash(sess, flash{TokenURL: s.cfg.PublicOrigin + "/api/" + secret + "/v2", TokenLabel: rec.Label})
+	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
 }
 
 func (s *Server) handleRevokeToken(w http.ResponseWriter, r *http.Request) {
@@ -903,10 +1045,11 @@ func (s *Server) handleRevokeToken(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimSpace(r.PostFormValue("id"))
 	if err := s.store.RevokeToken(sess.Username, id); err != nil {
-		s.renderDashboard(w, sess, http.StatusBadRequest, "", "", "Could not revoke token.")
+		s.renderDashboardError(w, sess, http.StatusBadRequest, "Could not revoke token.")
 		return
 	}
 	log.Printf("token revoked id=%s by=%s", id, sess.Username)
+	s.setFlash(sess, flash{Notice: "Token revoked."})
 	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
 }
 
@@ -920,19 +1063,18 @@ func (s *Server) handleReplaceToken(w http.ResponseWriter, r *http.Request) {
 	if v := strings.TrimSpace(r.PostFormValue("expiry_days")); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			s.renderDashboard(w, sess, http.StatusBadRequest, "", "", "Expiry days must be a number.")
+			s.renderDashboardError(w, sess, http.StatusBadRequest, "Expiry days must be a number.")
 			return
 		}
 		expiryDays = n
 	}
 	rec, secret, err := s.store.ReplaceToken(sess.Username, id, expiryDays)
 	if err != nil {
-		s.renderDashboard(w, sess, http.StatusBadRequest, "", "", "Could not replace token: "+err.Error())
+		s.renderDashboardError(w, sess, http.StatusBadRequest, "Could not replace token: "+err.Error())
 		return
 	}
-	urlStr := s.cfg.PublicOrigin + "/api/" + secret + "/v2"
 	log.Printf("token replaced old_id=%s new_id=%s by=%s", id, rec.ID, sess.Username)
-	s.renderDashboard(w, sess, http.StatusOK, urlStr, rec.Label, "")
+	s.showToken(w, r, sess, rec, secret)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -978,7 +1120,7 @@ type upstreamCheckResponse struct {
 	} `json:"language"`
 	Matches []struct {
 		Message      string `json:"message"`
-		ShortMessage string `json:"short_message"`
+		ShortMessage string `json:"shortMessage"`
 		Offset       int    `json:"offset"`
 		Length       int    `json:"length"`
 		Rule         struct {
@@ -996,16 +1138,32 @@ type upstreamCheckResponse struct {
 	} `json:"matches"`
 }
 
+func (r upstreamCheckResponse) ruleIDs() []string {
+	ids := make([]string, 0, len(r.Matches))
+	for _, m := range r.Matches {
+		ids = append(ids, m.Rule.ID)
+	}
+	return ids
+}
+
 func (s *Server) handlePlaygroundCheck(w http.ResponseWriter, r *http.Request) {
-	sess := s.requirePostCSRF(w, r)
+	// JSON escaping can double the size of the text.
+	maxBody := 2*int64(s.cfg.MaxPlaygroundTextBytes) + 16*1024
+	sess := s.requirePost(w, r, maxBody, func(status int, msg string) {
+		writeJSON(w, status, map[string]string{"error": msg})
+	})
 	if sess == nil {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	r.Body = http.MaxBytesReader(w, r.Body, int64(s.cfg.MaxPlaygroundTextBytes)+16*1024)
 	var req playgroundRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "text is too long"})
+			return
+		}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON request"})
 		return
 	}
@@ -1019,7 +1177,7 @@ func (s *Server) handlePlaygroundCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(req.Text) > s.cfg.MaxPlaygroundTextBytes {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "text is too long"})
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "text is too long"})
 		return
 	}
 	if !s.rateLimiter.Allow("playground:"+sess.ID, time.Now()) {
@@ -1028,6 +1186,7 @@ func (s *Server) handlePlaygroundCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.acquire(r.Context()) {
+		w.Header().Set("Retry-After", "5")
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "gateway busy"})
 		return
 	}
@@ -1079,16 +1238,14 @@ func (s *Server) handlePlaygroundCheck(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Matches = append(out.Matches, pm)
 	}
-	ruleIDs := make([]string, 0, len(out.Matches))
-	for _, m := range out.Matches {
-		ruleIDs = append(ruleIDs, m.RuleID)
-	}
-	s.store.RecordStats(sess.Username, countWords(req.Text), len(out.Matches), ruleIDs, time.Now())
+	s.recordCheck(sess.Username, "session:"+sess.ID, req.Text, parsed.ruleIDs())
 	writeJSON(w, http.StatusOK, out)
 }
 
+const acquireTimeout = 5 * time.Second
+
 func (s *Server) acquire(ctx context.Context) bool {
-	timer := time.NewTimer(5 * time.Second)
+	timer := time.NewTimer(acquireTimeout)
 	defer timer.Stop()
 	select {
 	case s.sem <- struct{}{}:

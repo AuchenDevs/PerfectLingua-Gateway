@@ -31,12 +31,22 @@ type parsedPHC struct {
 	hash    []byte
 }
 
+// argonSlots caps concurrent Argon2 runs (64 MiB each) so a burst of sign-ins
+// cannot exhaust memory.
+var argonSlots = make(chan struct{}, 4)
+
+func deriveKey(password string, salt []byte, time, memory uint32, threads uint8, keyLen uint32) []byte {
+	argonSlots <- struct{}{}
+	defer func() { <-argonSlots }()
+	return argon2.IDKey([]byte(password), salt, time, memory, threads, keyLen)
+}
+
 func hashPassword(password string) (string, error) {
 	salt := make([]byte, argonSaltLen)
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	key := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	key := deriveKey(password, salt, argonTime, argonMemory, argonThreads, argonKeyLen)
 	return fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s",
 		argonMemory, argonTime, argonThreads,
 		base64.RawStdEncoding.EncodeToString(salt),
@@ -91,7 +101,7 @@ func verifyPassword(password, encoded string) bool {
 	if err != nil {
 		return false
 	}
-	key := argon2.IDKey([]byte(password), p.salt, p.time, p.memory, p.threads, uint32(len(p.hash)))
+	key := deriveKey(password, p.salt, p.time, p.memory, p.threads, uint32(len(p.hash)))
 	return subtle.ConstantTimeCompare(key, p.hash) == 1
 }
 
@@ -196,39 +206,83 @@ func (m *SessionManager) Delete(id string) {
 	_ = m.store.DeleteSession(sha256Token(id))
 }
 
-func (m *SessionManager) RenameUser(oldUsername, newUsername string) {
-	_ = m.store.RenameUserSessions(oldUsername, newUsername)
-}
-
-func (m *SessionManager) DeleteUserSessions(username, exceptID string) {
+func (m *SessionManager) DeleteUserSessions(username, exceptID string) error {
 	exceptHash := ""
 	if exceptID != "" {
 		exceptHash = sha256Token(exceptID)
 	}
-	_ = m.store.DeleteUserSessions(username, exceptHash)
+	return m.store.DeleteUserSessions(username, exceptHash)
 }
 
 type loginEntry struct {
-	failures    int
-	first       time.Time
-	last        time.Time
-	lockedUntil time.Time
+	attempts int
+	until    time.Time
 }
 
+// LoginLimiter counts attempts, not failures: Allow reserves one attempt under
+// the lock, so parallel requests cannot all slip in before the first failure is
+// recorded. Success refunds the reservation.
 type LoginLimiter struct {
 	mu      sync.Mutex
 	entries map[string]*loginEntry
 	max     int
 	window  time.Duration
-	lock    time.Duration
 }
+
+// ipLimitFactor keeps people behind one NAT or proxy from locking each other
+// out: an address gets this many times the attempts of one user on it.
+const ipLimitFactor = 10
 
 func NewLoginLimiter(max int, window time.Duration) *LoginLimiter {
-	return &LoginLimiter{entries: make(map[string]*loginEntry), max: max, window: window, lock: window}
+	return &LoginLimiter{entries: make(map[string]*loginEntry), max: max, window: window}
 }
 
-// Allow returns allowed and retry-after seconds.
+func (l *LoginLimiter) limit(key string) int {
+	if strings.HasPrefix(key, "ip:") {
+		return l.max * ipLimitFactor
+	}
+	return l.max
+}
+
+// Allow reserves one attempt on every key, or returns false and the seconds to
+// wait if any key is exhausted.
 func (l *LoginLimiter) Allow(keys []string, now time.Time) (bool, int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.entries) > 4096 {
+		for k, e := range l.entries {
+			if !now.Before(e.until) {
+				delete(l.entries, k)
+			}
+		}
+	}
+	for _, k := range keys {
+		e := l.entries[k]
+		if e == nil {
+			continue
+		}
+		if !now.Before(e.until) {
+			delete(l.entries, k)
+			continue
+		}
+		if e.attempts >= l.limit(k) {
+			return false, int(e.until.Sub(now).Seconds()) + 1
+		}
+	}
+	for _, k := range keys {
+		e := l.entries[k]
+		if e == nil {
+			e = &loginEntry{until: now.Add(l.window)}
+			l.entries[k] = e
+		}
+		e.attempts++
+	}
+	return true, 0
+}
+
+// Success clears the per-user counters. Address counters only get their
+// reservation back, so a valid account cannot be used to reset them.
+func (l *LoginLimiter) Success(keys []string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, k := range keys {
@@ -236,41 +290,11 @@ func (l *LoginLimiter) Allow(keys []string, now time.Time) (bool, int) {
 		if e == nil {
 			continue
 		}
-		if now.After(e.last.Add(l.window)) && now.After(e.lockedUntil) {
+		e.attempts--
+		if e.attempts <= 0 || !strings.HasPrefix(k, "ip:") {
 			delete(l.entries, k)
-			continue
-		}
-		if now.Before(e.lockedUntil) {
-			secs := int(e.lockedUntil.Sub(now).Seconds()) + 1
-			return false, secs
 		}
 	}
-	return true, 0
-}
-
-func (l *LoginLimiter) Fail(keys []string, now time.Time) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for _, k := range keys {
-		e := l.entries[k]
-		if e == nil || now.After(e.last.Add(l.window)) {
-			e = &loginEntry{first: now}
-			l.entries[k] = e
-		}
-		e.failures++
-		e.last = now
-		if e.failures >= l.max {
-			e.lockedUntil = now.Add(l.lock)
-		}
-	}
-}
-
-func (l *LoginLimiter) Success(keys []string) {
-	l.mu.Lock()
-	for _, k := range keys {
-		delete(l.entries, k)
-	}
-	l.mu.Unlock()
 }
 
 func sha256Token(token string) string {

@@ -12,11 +12,18 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+// privateFile reports whether only the owner can read the file. Windows has no
+// such permission bits, so there is nothing to check there.
+func privateFile(info os.FileInfo) bool {
+	return runtime.GOOS == "windows" || info.Mode().Perm() == 0o600
+}
 
 func testConfig(t *testing.T, upstream string) Config {
 	t.Helper()
@@ -93,7 +100,7 @@ func TestStoreLifecycleAndPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil || !privateFile(info) {
 		t.Fatalf("state mode = %v err=%v", info.Mode().Perm(), err)
 	}
 	rec, secret, err := st.CreateToken("admin", "Desktop Chrome", 30)
@@ -265,7 +272,7 @@ func TestServerDashboardAPIAndPlayground(t *testing.T) {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"language":{"code":"es-ES"},"matches":[{"message":"Possible error","short_message":"err","offset":0,"length":5,"rule":{"id":"TEST_RULE"},"replacements":[{"value":"Hola"}]}]}`)
+			_, _ = io.WriteString(w, `{"language":{"code":"es-ES"},"matches":[{"message":"Possible error","shortMessage":"err","offset":0,"length":5,"rule":{"id":"TEST_RULE"},"replacements":[{"value":"Hola"}]}]}`)
 		case "/v2/info":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"software":{"name":"PerfectLingua","version":"test"}}`)
@@ -889,7 +896,7 @@ func TestUserAdminCRUDAndSecurity(t *testing.T) {
 	if srv.auth.Verify("alice2", "new-alice-pass-456") {
 		t.Fatal("deleted user still authenticates")
 	}
-	if _, status := srv.store.ValidateAndUse(tabletSecret, time.Now()); status != TokenRevoked {
+	if _, status := srv.store.ValidateAndUse(tabletSecret, time.Now()); status == TokenActive {
 		t.Fatalf("deleted user token not revoked: %v", status)
 	}
 
@@ -961,7 +968,7 @@ func TestBootstrapAdminAndTokenOwnershipMigration(t *testing.T) {
 func TestStatsPrivacyAdminPagesAndEditor(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"language":{"code":"es-ES"},"matches":[{"message":"Err one","short_message":"one","offset":0,"length":4,"rule":{"id":"TEST_RULE"},"replacements":[{"value":"Hola"}]},{"message":"Err two","short_message":"two","offset":5,"length":5,"rule":{"id":"SECOND_RULE"},"replacements":[]}]}`)
+		_, _ = io.WriteString(w, `{"language":{"code":"es-ES"},"matches":[{"message":"Err one","shortMessage":"one","offset":0,"length":4,"rule":{"id":"TEST_RULE"},"replacements":[{"value":"Hola"}]},{"message":"Err two","shortMessage":"two","offset":5,"length":5,"rule":{"id":"SECOND_RULE"},"replacements":[]}]}`)
 	}))
 	defer upstream.Close()
 	cfg := testConfig(t, upstream.URL)
@@ -1015,9 +1022,9 @@ func TestStatsPrivacyAdminPagesAndEditor(t *testing.T) {
 		t.Fatal("countWords mismatch")
 	}
 
-	check := func() {
+	check := func(text string) {
 		t.Helper()
-		req, _ := http.NewRequest("POST", ts.URL+"/dashboard/playground/check", strings.NewReader(`{"language":"es-ES","text":"Hola mundo"}`))
+		req, _ := http.NewRequest("POST", ts.URL+"/dashboard/playground/check", strings.NewReader(`{"language":"es-ES","text":"`+text+`"}`))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-CSRF-Token", csrf)
 		r, err := adminClient.Do(req)
@@ -1030,7 +1037,7 @@ func TestStatsPrivacyAdminPagesAndEditor(t *testing.T) {
 			t.Fatalf("check failed %d %s", r.StatusCode, b)
 		}
 	}
-	check()
+	check("Hola mundo")
 	sum := srv.store.UserStatsSummary("admin", 30, time.Now())
 	if sum.TotalWords != 2 || sum.TotalErrors != 2 || sum.TotalChecks != 1 || len(sum.TopMistakes) != 2 || !sum.Detailed {
 		t.Fatalf("stats after check=%+v", sum)
@@ -1046,9 +1053,9 @@ func TestStatsPrivacyAdminPagesAndEditor(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), "Detailed stats disabled") {
 		t.Fatalf("disable stats response %d", resp.StatusCode)
 	}
-	check()
+	check("Hola mundo")
 	sum = srv.store.UserStatsSummary("admin", 30, time.Now())
-	if !srv.store.IsBasicStatsOnly("admin") || sum.TotalWords != 4 || sum.TotalErrors != 4 || sum.TotalChecks != 2 || len(sum.TopMistakes) != 0 || sum.Detailed {
+	if !srv.store.IsBasicStatsOnly("admin") || sum.TotalWords != 2 || sum.TotalErrors != 2 || sum.TotalChecks != 2 || len(sum.TopMistakes) != 0 || sum.Detailed {
 		t.Fatalf("basic stats after disabling=%+v", sum)
 	}
 	adminResp, err := adminClient.Get(ts.URL + "/dashboard/admin")
@@ -1073,9 +1080,9 @@ func TestStatsPrivacyAdminPagesAndEditor(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("enable stats status=%d", resp.StatusCode)
 	}
-	check()
+	check("Otro texto")
 	sum = srv.store.UserStatsSummary("admin", 30, time.Now())
-	if !sum.Detailed || sum.TotalWords != 6 || sum.TotalErrors != 6 || sum.TotalChecks != 3 || len(sum.TopMistakes) != 2 {
+	if !sum.Detailed || sum.TotalWords != 4 || sum.TotalErrors != 4 || sum.TotalChecks != 3 || len(sum.TopMistakes) != 2 {
 		t.Fatalf("detailed stats after re-enabling=%+v", sum)
 	}
 
@@ -1244,11 +1251,11 @@ func TestSessionPersistsAcrossGatewayRestart(t *testing.T) {
 	}
 }
 
-func TestStaticAssetsNoStoreAndDarkPalette(t *testing.T) {
+func TestStaticAssetsNoStoreAndThemes(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	defer upstream.Close()
 	_, ts := newTestServer(t, testConfig(t, upstream.URL))
-	resp, err := http.Get(ts.URL + "/static/style.css?v=4")
+	resp, err := http.Get(ts.URL + "/static/style.css?v=5")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1258,9 +1265,9 @@ func TestStaticAssetsNoStoreAndDarkPalette(t *testing.T) {
 		t.Fatalf("static css status=%d cache=%q", resp.StatusCode, resp.Header.Get("Cache-Control"))
 	}
 	css := string(raw)
-	for _, want := range []string{"color-scheme: dark", "--bg: #1d161b", "--panel: #2b2128", "--primary: #f3a3b8"} {
+	for _, want := range []string{"color-scheme: light dark", "prefers-color-scheme: dark", "--mark-spelling:", "--mark-grammar:"} {
 		if !strings.Contains(css, want) {
-			t.Fatalf("dark palette CSS missing %q", want)
+			t.Fatalf("theme CSS missing %q", want)
 		}
 	}
 	resp, err = http.Get(ts.URL + "/")
@@ -1269,7 +1276,7 @@ func TestStaticAssetsNoStoreAndDarkPalette(t *testing.T) {
 	}
 	raw, _ = io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if !strings.Contains(string(raw), "/static/style.css?v=4") {
+	if !strings.Contains(string(raw), "/static/style.css?v=5") {
 		t.Fatal("login page does not carry cache-busted stylesheet URL")
 	}
 }

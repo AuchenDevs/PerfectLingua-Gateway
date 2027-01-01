@@ -132,6 +132,7 @@ func googleTestConfig(t *testing.T, upstream string, m *mockGoogle) Config {
 	cfg := testConfig(t, upstream)
 	cfg.PublicOrigin = "https://gateway.test"
 	cfg.GoogleEnabled = true
+	cfg.GoogleAllowedDomains = []string{"tecnocampus.cat"}
 	cfg.GoogleClientID = "test-client-id"
 	cfg.GoogleClientSecret = "test-client-secret"
 	cfg.GoogleRedirectURI = "https://gateway.test/auth/google/callback"
@@ -220,7 +221,7 @@ func TestAllowedEmailDomains(t *testing.T) {
 		"a.b+tag@dept.cs.tecnocampus.cat",
 	}
 	for _, email := range allowed {
-		got, err := normalizeAllowedEmail(email)
+		got, err := normalizeAllowedEmail(email, "tecnocampus.cat")
 		if err != nil {
 			t.Fatalf("expected allowed %q: %v", email, err)
 		}
@@ -244,7 +245,7 @@ func TestAllowedEmailDomains(t *testing.T) {
 		"alice@-bad.tecnocampus.cat",
 	}
 	for _, email := range denied {
-		if _, err := normalizeAllowedEmail(email); err == nil {
+		if _, err := normalizeAllowedEmail(email, "tecnocampus.cat"); err == nil {
 			t.Fatalf("expected denied %q", email)
 		}
 	}
@@ -468,7 +469,7 @@ func TestGoogleOAuthAutoRegisterPendingGateAndSetPassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	if !privateFile(info) {
 		t.Fatalf("state file mode %o", info.Mode().Perm())
 	}
 	logText := logBuf.String()
@@ -729,22 +730,22 @@ func TestOAuthUsernameDerivationAndCollision(t *testing.T) {
 	if _, err := store.CreateUser("alice", phc); err != nil {
 		t.Fatal(err)
 	}
-	u1, created, err := store.FindOrCreateOAuthUser("ALICE@TECNOCAMPUS.CAT")
+	u1, created, err := store.FindOrCreateOAuthUser("ALICE@TECNOCAMPUS.CAT", "")
 	if err != nil || !created {
 		t.Fatalf("create u1: %v created=%v", err, created)
 	}
 	if u1.Username != "alice-2" || u1.Email != "alice@tecnocampus.cat" || u1.Admin || u1.PasswordHash != "" {
 		t.Fatalf("unexpected u1: %#v", u1)
 	}
-	u2, created, err := store.FindOrCreateOAuthUser("alice@edu.tecnocampus.cat")
+	u2, created, err := store.FindOrCreateOAuthUser("alice@edu.tecnocampus.cat", "")
 	if err != nil || !created || u2.Username != "alice-3" {
 		t.Fatalf("unexpected u2: %#v created=%v err=%v", u2, created, err)
 	}
-	again, created, err := store.FindOrCreateOAuthUser("Alice@Tecnocampus.cat")
+	again, created, err := store.FindOrCreateOAuthUser("Alice@Tecnocampus.cat", "")
 	if err != nil || created || again.Username != u1.Username {
 		t.Fatalf("existing email not linked: %#v created=%v err=%v", again, created, err)
 	}
-	weird, created, err := store.FindOrCreateOAuthUser("Weird.Name+Tag@tecnocampus.cat")
+	weird, created, err := store.FindOrCreateOAuthUser("Weird.Name+Tag@tecnocampus.cat", "")
 	if err != nil || !created {
 		t.Fatalf("weird create: %v", err)
 	}
@@ -754,7 +755,7 @@ func TestOAuthUsernameDerivationAndCollision(t *testing.T) {
 	if _, err := validateUsername(weird.Username); err != nil {
 		t.Fatalf("derived username invalid: %v", err)
 	}
-	trimmed, created, err := store.FindOrCreateOAuthUser("---@tecnocampus.cat")
+	trimmed, created, err := store.FindOrCreateOAuthUser("---@tecnocampus.cat", "")
 	if err != nil || !created || trimmed.Username != "user" {
 		t.Fatalf("unexpected trimmed username: %#v created=%v err=%v", trimmed, created, err)
 	}
@@ -863,7 +864,7 @@ func TestAdminGeneratePasswordLifecycle(t *testing.T) {
 		t.Fatal("generated password leaked into logs")
 	}
 	info, _ := os.Stat(cfg.StateFile)
-	if info.Mode().Perm() != 0o600 {
+	if !privateFile(info) {
 		t.Fatalf("state mode %o", info.Mode().Perm())
 	}
 	// Old session is revoked and old password no longer works.
@@ -931,7 +932,7 @@ func TestStateMigrationReloadAndPendingSession(t *testing.T) {
 			t.Fatalf("old user gained email: %#v", u)
 		}
 	}
-	newUser, created, err := store.FindOrCreateOAuthUser("New.User@Tecnocampus.cat")
+	newUser, created, err := store.FindOrCreateOAuthUser("New.User@Tecnocampus.cat", "")
 	if err != nil || !created || newUser.Email != "new.user@tecnocampus.cat" || newUser.PasswordHash != "" {
 		t.Fatalf("oauth create in loaded state failed: %#v created=%v err=%v", newUser, created, err)
 	}
@@ -950,7 +951,7 @@ func TestStateMigrationReloadAndPendingSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	if !privateFile(info) {
 		t.Fatalf("state mode %o", info.Mode().Perm())
 	}
 	reloaded, err := LoadStore(cfg.StateFile)

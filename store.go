@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,12 +23,17 @@ import (
 const (
 	MaxTokenExpiryDays = 3650
 	MinTokenExpiryDays = 1
+	maxActiveTokens    = 50                  // per user
+	deadTokenRetention = 90 * 24 * time.Hour // revoked or expired tokens are dropped after this
 )
 
 type UserRecord struct {
 	Username       string                `json:"username"`
 	PasswordHash   string                `json:"passwordHash"`
 	Email          string                `json:"email,omitempty"`
+	GoogleSub      string                `json:"googleSub,omitempty"`
+	ViaGoogle      bool                  `json:"viaGoogle,omitempty"`    // registered through Google
+	GoogleLinked   bool                  `json:"googleLinked,omitempty"` // attached later from Settings
 	Admin          bool                  `json:"admin,omitempty"`
 	BasicStatsOnly bool                  `json:"basicStatsOnly,omitempty"`
 	LastLoginAt    *time.Time            `json:"lastLoginAt,omitempty"`
@@ -59,6 +66,7 @@ type Store struct {
 	mu       sync.Mutex
 	path     string
 	state    State
+	reserved []string // GATEWAY_ADMINS names, never handed out to Google sign-ups
 	dirty    bool
 	stopCh   chan struct{}
 	stopOnce sync.Once
@@ -109,6 +117,11 @@ func LoadStore(path string) (*Store, error) {
 				u.Email = email
 				emailsChanged = true
 			}
+			// Older versions only had an address on accounts registered through Google.
+			if email != "" && u.GoogleSub == "" && !u.ViaGoogle {
+				u.ViaGoogle = true
+				emailsChanged = true
+			}
 			if email != "" {
 				if prev, dup := seenEmails[email]; dup {
 					return nil, fmt.Errorf("duplicate email for users %q and %q", prev, u.Username)
@@ -145,8 +158,10 @@ func (s *Store) persistenceLoop() {
 		case <-t.C:
 			s.mu.Lock()
 			if s.dirty {
-				_ = s.saveLocked()
-				s.dirty = false
+				// saveLocked clears dirty on success; on failure the next tick retries.
+				if err := s.saveLocked(); err != nil {
+					log.Printf("state save failed, will retry: %v", err)
+				}
 			}
 			s.mu.Unlock()
 		}
@@ -204,6 +219,18 @@ func (s *Store) saveLocked() error {
 	return nil
 }
 
+// commitLocked applies change and saves, restoring the previous state if the
+// save fails. change must replace records, not mutate shared pointers or maps.
+func (s *Store) commitLocked(change func()) error {
+	users, tokens, sessions := slices.Clone(s.state.Users), slices.Clone(s.state.Tokens), slices.Clone(s.state.Sessions)
+	change()
+	if err := s.saveLocked(); err != nil {
+		s.state.Users, s.state.Tokens, s.state.Sessions = users, tokens, sessions
+		return err
+	}
+	return nil
+}
+
 func (s *Store) Close() error {
 	s.stopOnce.Do(func() { close(s.stopCh) })
 	s.wg.Wait()
@@ -241,6 +268,10 @@ func (s *Store) BootstrapUsers(admins map[string]string) error {
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	changed := false
+	s.reserved = s.reserved[:0]
+	for name := range admins {
+		s.reserved = append(s.reserved, strings.TrimSpace(name))
+	}
 	if len(s.state.Users) == 0 {
 		names := make([]string, 0, len(admins))
 		for name := range admins {
@@ -268,19 +299,35 @@ func (s *Store) BootstrapUsers(admins map[string]string) error {
 		s.state.Users = users
 		changed = true
 	} else {
-		// GATEWAY_ADMINS is the bootstrap owner list. Existing accounts keep
-		// their own password hashes, but matching names are marked admin.
+		// GATEWAY_ADMINS is the bootstrap owner list. Existing local accounts keep
+		// their own password hashes, but matching names are marked admin. Accounts
+		// that came from Google choose their name through the email address, so a
+		// matching name proves nothing and they are never promoted here.
 		for rawName := range admins {
 			name, err := validateUsername(rawName)
 			if err != nil {
 				return err
 			}
+			found := false
 			for i := range s.state.Users {
-				if strings.EqualFold(s.state.Users[i].Username, name) && !s.state.Users[i].Admin {
-					s.state.Users[i].Admin = true
-					s.state.Users[i].UpdatedAt = now
-					changed = true
+				u := &s.state.Users[i]
+				if !strings.EqualFold(u.Username, name) {
+					continue
 				}
+				found = true
+				if u.Admin {
+					continue
+				}
+				if u.ViaGoogle {
+					log.Printf("GATEWAY_ADMINS: %q is a Google account and was not promoted; use the admin panel or -set-admin", name)
+					continue
+				}
+				u.Admin = true
+				u.UpdatedAt = now
+				changed = true
+			}
+			if !found {
+				log.Printf("GATEWAY_ADMINS: no account named %q; create it with -set-admin %s", name, name)
 			}
 		}
 	}
@@ -369,7 +416,10 @@ func deriveUsernameFromEmail(email string) string {
 }
 
 func (s *Store) uniqueUsernameLocked(base string) string {
-	if !s.usernameTakenLocked(base, -1) {
+	isReserved := func(name string) bool {
+		return slices.ContainsFunc(s.reserved, func(r string) bool { return strings.EqualFold(r, name) })
+	}
+	if !s.usernameTakenLocked(base, -1) && !isReserved(base) {
 		return base
 	}
 	for n := 2; ; n++ {
@@ -379,7 +429,7 @@ func (s *Store) uniqueUsernameLocked(base string) string {
 			prefix = prefix[:max]
 		}
 		cand := prefix + suffix
-		if !s.usernameTakenLocked(cand, -1) {
+		if !s.usernameTakenLocked(cand, -1) && !isReserved(cand) {
 			return cand
 		}
 	}
@@ -387,7 +437,9 @@ func (s *Store) uniqueUsernameLocked(base string) string {
 
 // FindOrCreateOAuthUser links an existing account by email or creates a
 // regular, passwordless account with a unique username derived from the email.
-func (s *Store) FindOrCreateOAuthUser(email string) (UserRecord, bool, error) {
+// sub is Google's stable account ID: once stored, a different Google account
+// that later receives the same address is refused.
+func (s *Store) FindOrCreateOAuthUser(email, sub string) (UserRecord, bool, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	if email == "" || !strings.Contains(email, "@") {
 		return UserRecord{}, false, errors.New("valid email required")
@@ -395,19 +447,133 @@ func (s *Store) FindOrCreateOAuthUser(email string) (UserRecord, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.state.Users {
-		if strings.EqualFold(strings.TrimSpace(s.state.Users[i].Email), email) {
-			return s.state.Users[i], false, nil
+		u := s.state.Users[i]
+		if !strings.EqualFold(strings.TrimSpace(u.Email), email) {
+			continue
 		}
+		if u.GoogleSub != "" && u.GoogleSub != sub {
+			return UserRecord{}, false, errGoogleIdentity
+		}
+		if u.GoogleSub == "" && sub != "" {
+			u.GoogleSub = sub
+			if err := s.commitLocked(func() { s.state.Users[i] = u }); err != nil {
+				return UserRecord{}, false, err
+			}
+		}
+		return u, false, nil
 	}
 	name := s.uniqueUsernameLocked(deriveUsernameFromEmail(email))
 	now := time.Now().UTC().Truncate(time.Second)
-	rec := UserRecord{Username: name, Email: email, CreatedAt: now, UpdatedAt: now}
+	rec := UserRecord{Username: name, Email: email, GoogleSub: sub, ViaGoogle: true, CreatedAt: now, UpdatedAt: now}
 	s.state.Users = append(s.state.Users, rec)
 	if err := s.saveLocked(); err != nil {
 		s.state.Users = s.state.Users[:len(s.state.Users)-1]
 		return UserRecord{}, false, err
 	}
 	return rec, true, nil
+}
+
+var errGoogleIdentity = errors.New("email belongs to a different Google account")
+
+// LinkGoogle attaches a Google identity to an existing account. Empty values
+// unlink it, which needs a password so the account stays reachable.
+func (s *Store) LinkGoogle(username, email, sub string) error {
+	email = strings.ToLower(strings.TrimSpace(email))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.userIndexLocked(username)
+	if idx < 0 {
+		return errors.New("user not found")
+	}
+	u := s.state.Users[idx]
+	if email == "" && u.PasswordHash == "" {
+		return errors.New("set a password before unlinking Google")
+	}
+	for i := range s.state.Users {
+		if i != idx && email != "" && strings.EqualFold(s.state.Users[i].Email, email) {
+			return errors.New("that Google account already belongs to another user")
+		}
+	}
+	u.Email, u.GoogleSub, u.GoogleLinked = email, sub, email != ""
+	u.UpdatedAt = time.Now().UTC().Truncate(time.Second)
+	return s.commitLocked(func() { s.state.Users[idx] = u })
+}
+
+// DropLinkedGoogle detaches a Google account added from Settings. The one an
+// account was registered with stays, or its owner's next sign-in would create a
+// second account.
+func (s *Store) DropLinkedGoogle(username string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.userIndexLocked(username)
+	if idx < 0 || !s.state.Users[idx].GoogleLinked {
+		return nil
+	}
+	u := s.state.Users[idx]
+	u.Email, u.GoogleSub, u.GoogleLinked = "", "", false
+	return s.commitLocked(func() { s.state.Users[idx] = u })
+}
+
+func (s *Store) UserEmail(username string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := s.userIndexLocked(username); i >= 0 {
+		return s.state.Users[i].Email
+	}
+	return ""
+}
+
+func (s *Store) adminCountLocked() int {
+	n := 0
+	for _, u := range s.state.Users {
+		if u.Admin {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *Store) SetAdmin(username string, admin bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.userIndexLocked(username)
+	if idx < 0 {
+		return errors.New("user not found")
+	}
+	u := s.state.Users[idx]
+	if u.Admin == admin {
+		return nil
+	}
+	if !admin && s.adminCountLocked() <= 1 {
+		return errors.New("cannot demote the last administrator")
+	}
+	u.Admin = admin
+	u.UpdatedAt = time.Now().UTC().Truncate(time.Second)
+	return s.commitLocked(func() { s.state.Users[idx] = u })
+}
+
+// SetAdminPassword creates username as an administrator, or resets its password
+// and makes it one. It backs the -set-admin command, run while the gateway is
+// stopped.
+func (s *Store) SetAdminPassword(username, phc string) (created bool, err error) {
+	name, err := validateUsername(username)
+	if err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC().Truncate(time.Second)
+	idx := slices.IndexFunc(s.state.Users, func(u UserRecord) bool { return strings.EqualFold(u.Username, name) })
+	return idx < 0, s.commitLocked(func() {
+		if idx < 0 {
+			s.state.Users = append(s.state.Users, UserRecord{Username: name, PasswordHash: phc, Admin: true, CreatedAt: now, UpdatedAt: now})
+			return
+		}
+		u := s.state.Users[idx]
+		u.PasswordHash, u.Admin, u.UpdatedAt = phc, true, now
+		s.state.Users[idx] = u
+		s.state.Sessions = slices.DeleteFunc(s.state.Sessions, func(r SessionRecord) bool { return r.Username == u.Username })
+	})
 }
 
 func (s *Store) IsAdmin(username string) bool {
@@ -471,24 +637,29 @@ func (s *Store) UpdateUser(oldUsername, newUsername, newPHC string) (UserRecord,
 		return UserRecord{}, errors.New("username already exists")
 	}
 	old := s.state.Users[idx]
-	oldTokens := append([]TokenRecord(nil), s.state.Tokens...)
 	updated := old
 	updated.Username = newName
 	if newPHC != "" {
 		updated.PasswordHash = newPHC
 	}
 	updated.UpdatedAt = time.Now().UTC().Truncate(time.Second)
-	s.state.Users[idx] = updated
-	if newName != old.Username {
+	err = s.commitLocked(func() {
+		s.state.Users[idx] = updated
+		if newName == old.Username {
+			return
+		}
 		for i := range s.state.Tokens {
 			if s.state.Tokens[i].Owner == old.Username {
 				s.state.Tokens[i].Owner = newName
 			}
 		}
-	}
-	if err := s.saveLocked(); err != nil {
-		s.state.Users[idx] = old
-		s.state.Tokens = oldTokens
+		for i := range s.state.Sessions {
+			if s.state.Sessions[i].Username == old.Username {
+				s.state.Sessions[i].Username = newName
+			}
+		}
+	})
+	if err != nil {
 		return UserRecord{}, err
 	}
 	return updated, nil
@@ -504,35 +675,16 @@ func (s *Store) DeleteUser(username string) error {
 	if len(s.state.Users) <= 1 {
 		return errors.New("cannot delete the last user")
 	}
-	if s.state.Users[idx].Admin {
-		adminCount := 0
-		for _, u := range s.state.Users {
-			if u.Admin {
-				adminCount++
-			}
-		}
-		if adminCount <= 1 {
-			return errors.New("cannot delete the last administrator")
-		}
+	if s.state.Users[idx].Admin && s.adminCountLocked() <= 1 {
+		return errors.New("cannot delete the last administrator")
 	}
-	removed := s.state.Users[idx]
-	oldTokens := append([]TokenRecord(nil), s.state.Tokens...)
-	now := time.Now().UTC().Truncate(time.Second)
-	for i := range s.state.Tokens {
-		if s.state.Tokens[i].Owner == removed.Username && s.state.Tokens[i].RevokedAt == nil {
-			t := now
-			s.state.Tokens[i].RevokedAt = &t
-		}
-	}
-	s.state.Users = append(s.state.Users[:idx], s.state.Users[idx+1:]...)
-	if err := s.saveLocked(); err != nil {
-		// Restore the removed record and token state on persistence failure.
-		rest := append([]UserRecord{removed}, s.state.Users[idx:]...)
-		s.state.Users = append(s.state.Users[:idx], rest...)
-		s.state.Tokens = oldTokens
-		return err
-	}
-	return nil
+	name := s.state.Users[idx].Username
+	return s.commitLocked(func() {
+		// Names can be reused, so nothing owned by this one may stay behind.
+		s.state.Users = slices.Delete(s.state.Users, idx, idx+1)
+		s.state.Tokens = slices.DeleteFunc(s.state.Tokens, func(t TokenRecord) bool { return t.Owner == name })
+		s.state.Sessions = slices.DeleteFunc(s.state.Sessions, func(r SessionRecord) bool { return r.Username == name })
+	})
 }
 
 func validateUsername(username string) (string, error) {
@@ -624,28 +776,68 @@ func (s *Store) CreateToken(owner, label string, expiryDays int) (TokenRecord, s
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.state.Tokens = append(s.state.Tokens, rec)
-	if err := s.saveLocked(); err != nil {
-		s.state.Tokens = s.state.Tokens[:len(s.state.Tokens)-1]
+	if err := s.tokenRoomLocked(owner, now); err != nil {
+		return TokenRecord{}, "", err
+	}
+	err = s.commitLocked(func() {
+		cutoff := now.Add(-deadTokenRetention)
+		s.state.Tokens = slices.DeleteFunc(s.state.Tokens, func(t TokenRecord) bool {
+			return t.ExpiresAt.Before(cutoff) || t.RevokedAt != nil && t.RevokedAt.Before(cutoff)
+		})
+		s.state.Tokens = append(s.state.Tokens, rec)
+	})
+	if err != nil {
 		return TokenRecord{}, "", err
 	}
 	return rec, secret, nil
 }
 
+// RevokeToken revokes one token. An empty owner matches any owner and is meant
+// for administrators.
 func (s *Store) RevokeToken(owner, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.state.Tokens, func(t TokenRecord) bool {
+		return t.ID == id && (owner == "" || t.Owner == owner)
+	})
+	if i < 0 {
+		return errors.New("token not found")
+	}
+	if s.state.Tokens[i].RevokedAt != nil {
+		return nil
+	}
 	now := time.Now().UTC().Truncate(time.Second)
-	for i := range s.state.Tokens {
-		if s.state.Tokens[i].ID == id && s.state.Tokens[i].Owner == owner {
-			if s.state.Tokens[i].RevokedAt == nil {
+	return s.commitLocked(func() { s.state.Tokens[i].RevokedAt = &now })
+}
+
+// RevokeUserTokens revokes every live token of owner and returns how many.
+func (s *Store) RevokeUserTokens(owner string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC().Truncate(time.Second)
+	n := 0
+	err := s.commitLocked(func() {
+		for i := range s.state.Tokens {
+			if s.state.Tokens[i].Owner == owner && s.state.Tokens[i].RevokedAt == nil {
 				s.state.Tokens[i].RevokedAt = &now
-				return s.saveLocked()
+				n++
 			}
-			return nil
+		}
+	})
+	return n, err
+}
+
+func (s *Store) tokenRoomLocked(owner string, now time.Time) error {
+	active := 0
+	for _, t := range s.state.Tokens {
+		if t.Owner == owner && t.RevokedAt == nil && now.Before(t.ExpiresAt) {
+			active++
 		}
 	}
-	return errors.New("token not found")
+	if active >= maxActiveTokens {
+		return fmt.Errorf("limit of %d active tokens reached; revoke one first", maxActiveTokens)
+	}
+	return nil
 }
 
 func (s *Store) ReplaceToken(owner, oldID string, expiryDays int) (TokenRecord, string, error) {
@@ -667,6 +859,11 @@ func (s *Store) ReplaceToken(owner, oldID string, expiryDays int) (TokenRecord, 
 	old := &s.state.Tokens[index]
 	if old.RevokedAt != nil {
 		return TokenRecord{}, "", errors.New("token is already revoked")
+	}
+	if now := time.Now(); !now.Before(old.ExpiresAt) {
+		if err := s.tokenRoomLocked(owner, now); err != nil {
+			return TokenRecord{}, "", err
+		}
 	}
 	id, secret, hash, err := newTokenMaterial()
 	if err != nil {

@@ -30,7 +30,19 @@ type googleIDClaims struct {
 	Email         string          `json:"email"`
 	EmailVerified any             `json:"email_verified"`
 	Sub           string          `json:"sub"`
+	HostedDomain  string          `json:"hd"`
 }
+
+// googleIdentity is what a verified ID token proves: the address and Google's
+// stable account ID.
+type googleIdentity struct {
+	Email string
+	Sub   string
+}
+
+// linkStatePrefix marks a sign-in started from the settings page, which attaches
+// Google to the current account instead of signing in with it.
+const linkStatePrefix = "link."
 
 type googleTokenResponse struct {
 	AccessToken string `json:"access_token"`
@@ -93,12 +105,12 @@ func normalizeGoogleConfig(cfg *Config) error {
 	if cfg.GoogleRedirectURI == "" {
 		cfg.GoogleRedirectURI = strings.TrimRight(cfg.PublicOrigin, "/") + "/auth/google/callback"
 	}
-	if len(cfg.GoogleAllowedDomains) == 0 {
-		cfg.GoogleAllowedDomains = []string{"tecnocampus.cat"}
-	}
 	if !cfg.GoogleEnabled || cfg.GoogleClientID == "" || cfg.GoogleClientSecret == "" {
 		cfg.GoogleEnabled = false
 		return nil
+	}
+	if len(cfg.GoogleAllowedDomains) == 0 {
+		return errors.New("GATEWAY_GOOGLE_ALLOWED_DOMAINS is required when Google sign-in is enabled")
 	}
 	if err := validateWebURL(cfg.GoogleRedirectURI); err != nil {
 		return fmt.Errorf("invalid GATEWAY_GOOGLE_REDIRECT_URI: %w", err)
@@ -130,9 +142,6 @@ func allowedEmailDomain(domain string, domains ...string) bool {
 			}
 			return false
 		}
-	}
-	if len(domains) == 0 {
-		domains = []string{"tecnocampus.cat"}
 	}
 	for _, allowed := range domains {
 		a := strings.ToLower(strings.TrimSpace(allowed))
@@ -180,21 +189,22 @@ func parseClaimBool(v any) (bool, bool) {
 	return false, false
 }
 
-func validateGoogleIDToken(token, clientID string, now time.Time, domains ...string) (string, error) {
+func validateGoogleIDToken(token, clientID string, now time.Time, requireWorkspace bool, domains ...string) (googleIdentity, error) {
+	var none googleIdentity
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 || parts[0] == "" || parts[1] == "" {
-		return "", errors.New("invalid id token")
+		return none, errors.New("invalid id token")
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
 	if err != nil {
-		return "", errors.New("invalid id token payload")
+		return none, errors.New("invalid id token payload")
 	}
 	var claims googleIDClaims
 	if err := json.Unmarshal(payload, &claims); err != nil {
-		return "", errors.New("invalid id token claims")
+		return none, errors.New("invalid id token claims")
 	}
 	if claims.Iss != "accounts.google.com" && claims.Iss != "https://accounts.google.com" {
-		return "", errors.New("invalid id token issuer")
+		return none, errors.New("invalid id token issuer")
 	}
 	audOK := false
 	var aud string
@@ -212,25 +222,34 @@ func validateGoogleIDToken(token, clientID string, now time.Time, domains ...str
 		}
 	}
 	if !audOK {
-		return "", errors.New("invalid id token audience")
+		return none, errors.New("invalid id token audience")
 	}
 	if claims.Exp <= 0 || now.Unix() >= int64(claims.Exp) {
-		return "", errors.New("expired id token")
+		return none, errors.New("expired id token")
+	}
+	if claims.Sub == "" {
+		return none, errors.New("missing id token subject")
 	}
 	verified, ok := parseClaimBool(claims.EmailVerified)
 	if !ok || !verified {
-		return "", errors.New("email not verified")
+		return none, errors.New("email not verified")
 	}
 	email, err := normalizeAllowedEmail(claims.Email, domains...)
 	if err != nil {
-		return "", err
+		return none, err
 	}
-	return email, nil
+	// hd is only present for accounts the domain itself manages. A personal
+	// Google account opened with a domain address does not have it.
+	if requireWorkspace && !allowedEmailDomain(claims.HostedDomain, domains...) {
+		return none, errors.New("not a Workspace account of an allowed domain")
+	}
+	return googleIdentity{Email: email, Sub: claims.Sub}, nil
 }
 
 // The token endpoint is contacted directly over HTTPS (loopback HTTP is
 // allowed only for tests), so ID-token claims come from a trusted channel.
-func (s *Server) exchangeGoogleCode(ctx context.Context, code string) (string, error) {
+func (s *Server) exchangeGoogleCode(ctx context.Context, code string) (googleIdentity, error) {
+	var none googleIdentity
 	form := url.Values{}
 	form.Set("code", code)
 	form.Set("client_id", s.cfg.GoogleClientID)
@@ -241,37 +260,37 @@ func (s *Server) exchangeGoogleCode(ctx context.Context, code string) (string, e
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, s.cfg.GoogleTokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", errors.New("token request failed")
+		return none, errors.New("token request failed")
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return "", errors.New("token request failed")
+		return none, errors.New("token request failed")
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 	if err != nil {
-		return "", errors.New("token response read failed")
+		return none, errors.New("token response read failed")
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("token endpoint status %d", resp.StatusCode)
+		return none, fmt.Errorf("token endpoint status %d", resp.StatusCode)
 	}
 	var tok googleTokenResponse
 	if err := json.Unmarshal(body, &tok); err != nil {
-		return "", errors.New("invalid token response")
+		return none, errors.New("invalid token response")
 	}
 	if tok.AccessToken == "" || tok.IDToken == "" {
-		return "", errors.New("incomplete token response")
+		return none, errors.New("incomplete token response")
 	}
-	email, err := validateGoogleIDToken(tok.IDToken, s.cfg.GoogleClientID, time.Now(), s.cfg.GoogleAllowedDomains...)
+	id, err := validateGoogleIDToken(tok.IDToken, s.cfg.GoogleClientID, time.Now(), s.cfg.GoogleRequireWorkspace, s.cfg.GoogleAllowedDomains...)
 	if err != nil {
-		return "", err
+		return none, err
 	}
-	if err := s.checkGoogleUserinfo(reqCtx, tok.AccessToken, email); err != nil {
-		return "", err
+	if err := s.checkGoogleUserinfo(reqCtx, tok.AccessToken, id.Email); err != nil {
+		return none, err
 	}
-	return email, nil
+	return id, nil
 }
 
 func (s *Server) checkGoogleUserinfo(ctx context.Context, accessToken, email string) error {
@@ -351,6 +370,13 @@ func (s *Server) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not start Google sign-in", http.StatusInternalServerError)
 		return
 	}
+	if r.URL.Query().Get("link") == "1" {
+		if sess := s.currentSession(r); sess == nil || sess.PendingPassword {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		state = linkStatePrefix + state
+	}
 	authURL, err := url.Parse(s.cfg.GoogleAuthURL)
 	if err != nil {
 		http.Error(w, "could not start Google sign-in", http.StatusInternalServerError)
@@ -397,36 +423,43 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		s.renderLogin(w, r, http.StatusBadRequest, "Google sign-in failed. Please try again.", "")
 		return
 	}
-	keys := []string{"google:ip:" + ip}
-	if allowed, retry := s.loginLimiter.Allow(keys, time.Now()); !allowed {
-		w.Header().Set("Retry-After", fmt.Sprintf("%d", retry))
-		s.renderLogin(w, r, http.StatusTooManyRequests, "Too many sign-in attempts. Try again later.", "")
-		return
-	}
 	queryState := q.Get("state")
 	code := q.Get("code")
+	// A state mismatch costs nothing to check and any page can trigger one, so it
+	// does not count towards the limit.
 	if stateVal == "" || queryState == "" || !constantTimeEqual(stateVal, queryState) {
-		s.loginLimiter.Fail(keys, time.Now())
 		log.Printf("google oauth state mismatch client_ip=%s", ip)
 		s.renderLogin(w, r, http.StatusBadRequest, "Google sign-in expired. Please try again.", "")
 		return
 	}
 	if code == "" {
-		s.loginLimiter.Fail(keys, time.Now())
 		log.Printf("google oauth missing code client_ip=%s", ip)
 		s.renderLogin(w, r, http.StatusBadRequest, "Google sign-in failed. Please try again.", "")
 		return
 	}
-	email, err := s.exchangeGoogleCode(r.Context(), code)
+	keys := []string{"ip:google:" + ip}
+	if allowed, retry := s.loginLimiter.Allow(keys, time.Now()); !allowed {
+		w.Header().Set("Retry-After", fmt.Sprintf("%d", retry))
+		s.renderLogin(w, r, http.StatusTooManyRequests, "Too many sign-in attempts. Try again later.", "")
+		return
+	}
+	id, err := s.exchangeGoogleCode(r.Context(), code)
 	if err != nil {
-		s.loginLimiter.Fail(keys, time.Now())
-		log.Printf("google oauth failed client_ip=%s", ip)
+		log.Printf("google oauth failed client_ip=%s reason=%q", ip, err)
 		s.renderLogin(w, r, http.StatusBadRequest, "Google sign-in failed. Please try again.", "")
 		return
 	}
-	user, created, err := s.store.FindOrCreateOAuthUser(email)
+	if strings.HasPrefix(stateVal, linkStatePrefix) {
+		s.finishGoogleLink(w, r, id)
+		return
+	}
+	user, created, err := s.store.FindOrCreateOAuthUser(id.Email, id.Sub)
+	if errors.Is(err, errGoogleIdentity) {
+		log.Printf("google oauth identity changed client_ip=%s", ip)
+		s.renderLogin(w, r, http.StatusForbidden, "This address is linked to a different Google account. Ask an administrator.", "")
+		return
+	}
 	if err != nil {
-		s.loginLimiter.Fail(keys, time.Now())
 		log.Printf("google oauth user store failed client_ip=%s", ip)
 		s.renderLogin(w, r, http.StatusInternalServerError, "Could not sign in. Please try again.", "")
 		return
@@ -459,6 +492,48 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) finishGoogleLink(w http.ResponseWriter, r *http.Request, id googleIdentity) {
+	sess := s.currentSession(r)
+	if sess == nil || sess.PendingPassword {
+		s.renderLogin(w, r, http.StatusUnauthorized, "Your session expired. Sign in and link Google again.", "")
+		return
+	}
+	if s.popFlash(linkKey(sess), true).expires.IsZero() {
+		s.setFlash(sess, flash{Error: "Confirm your password again to link Google."})
+	} else if err := s.store.LinkGoogle(sess.Username, id.Email, id.Sub); err != nil {
+		s.setFlash(sess, flash{Error: "Could not link Google: " + err.Error() + "."})
+	} else {
+		log.Printf("google linked username=%s", sess.Username)
+		s.setFlash(sess, flash{Notice: "Google account " + id.Email + " linked."})
+	}
+	http.Redirect(w, r, "/danger", http.StatusSeeOther)
+}
+
+// handleGoogleLink confirms the password. The settings page then offers the link
+// to Google: a form cannot redirect there itself under our form-action policy.
+func (s *Server) handleGoogleLink(w http.ResponseWriter, r *http.Request) {
+	sess := s.requirePostCSRF(w, r)
+	if sess == nil || !s.confirmPassword(w, r, sess) {
+		return
+	}
+	s.putFlash(linkKey(sess), flash{})
+	http.Redirect(w, r, "/danger#google", http.StatusSeeOther)
+}
+
+func (s *Server) handleGoogleUnlink(w http.ResponseWriter, r *http.Request) {
+	sess := s.requirePostCSRF(w, r)
+	if sess == nil {
+		return
+	}
+	if err := s.store.LinkGoogle(sess.Username, "", ""); err != nil {
+		s.renderDanger(w, sess, http.StatusBadRequest, "Could not unlink Google: "+err.Error()+".", "")
+		return
+	}
+	log.Printf("google unlinked username=%s", sess.Username)
+	s.setFlash(sess, flash{Notice: "Google account unlinked."})
+	http.Redirect(w, r, "/danger", http.StatusSeeOther)
 }
 
 type CompleteData struct {
@@ -499,8 +574,7 @@ func (s *Server) handleCompletePassword(w http.ResponseWriter, r *http.Request) 
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	ip := s.clientIP(r)
-	keys := []string{"onboard:ip:" + ip}
+	keys := []string{"onboard:" + sess.Username}
 	if allowed, retry := s.loginLimiter.Allow(keys, time.Now()); !allowed {
 		w.Header().Set("Retry-After", fmt.Sprintf("%d", retry))
 		s.renderComplete(w, r, sess, http.StatusTooManyRequests, "Too many attempts. Try again later.")
@@ -509,12 +583,10 @@ func (s *Server) handleCompletePassword(w http.ResponseWriter, r *http.Request) 
 	password := r.PostFormValue("new_password")
 	confirm := r.PostFormValue("new_password_confirm")
 	if password != confirm {
-		s.loginLimiter.Fail(keys, time.Now())
 		s.renderComplete(w, r, sess, http.StatusBadRequest, "Passwords do not match.")
 		return
 	}
 	if err := validateNewPassword(password); err != nil {
-		s.loginLimiter.Fail(keys, time.Now())
 		s.renderComplete(w, r, sess, http.StatusBadRequest, "Could not set password: "+err.Error())
 		return
 	}
@@ -527,7 +599,9 @@ func (s *Server) handleCompletePassword(w http.ResponseWriter, r *http.Request) 
 		s.renderComplete(w, r, sess, http.StatusBadRequest, "Could not set password.")
 		return
 	}
-	s.sessions.DeleteUserSessions(sess.Username, "")
+	if err := s.sessions.DeleteUserSessions(sess.Username, ""); err != nil {
+		log.Printf("could not end old sessions username=%s: %v", sess.Username, err)
+	}
 	newSess, err := s.sessions.Create(sess.Username)
 	if err != nil {
 		s.renderLogin(w, r, http.StatusInternalServerError, "Password set, but sign-in failed. Please sign in with your new password.", "")
