@@ -3,6 +3,7 @@
 **PerfectLingua-Gateway** is the backend login, proxy, and web dashboard for the **PerfectLingua** language server. It is a small Go service that sits in front of the local engine and makes it safe to share with a team.
 
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go)](https://go.dev)
+[![CI](https://github.com/AuchenDevs/PerfectLingua-Gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/AuchenDevs/PerfectLingua-Gateway/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-LGPL--2.1--or--later-blue.svg)](LICENSE)
 
 > [!IMPORTANT]
@@ -46,7 +47,7 @@ Browser / extension  ──►  PerfectLingua-Gateway (127.0.0.1:8090)
 Requirements: Go **1.26+**, and a running PerfectLingua server (default upstream `http://127.0.0.1:8083`).
 
 ```sh
-git clone https://github.com/<your-user>/PerfectLingua-Gateway.git
+git clone https://github.com/AuchenDevs/PerfectLingua-Gateway.git
 cd PerfectLingua-Gateway
 
 cp .env.example .env

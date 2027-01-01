@@ -5,7 +5,7 @@ Thanks for helping improve the login, proxy, and dashboard layer!
 ## Local setup
 
 ```sh
-git clone https://github.com/<your-user>/PerfectLingua-Gateway.git
+git clone https://github.com/AuchenDevs/PerfectLingua-Gateway.git
 cd PerfectLingua-Gateway
 cp .env.example .env
 # Add an Argon2id admin hash to GATEWAY_ADMINS in .env
