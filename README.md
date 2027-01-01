@@ -1,3 +1,5 @@
+<p align="center"><img src="static/PL.png" alt="PerfectLingua logo" width="96"></p>
+
 # PerfectLingua-Gateway
 
 **PerfectLingua-Gateway** is the backend login, proxy, and web dashboard for the **PerfectLingua** language server. It is a small Go service that sits in front of the local engine and makes it safe to share with a team.

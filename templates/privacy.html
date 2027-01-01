@@ -3,14 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/png" href="/static/PL.png">
   <title>{{if eq .Lang "ca"}}Política de privadesa — PerfectLingua{{else if eq .Lang "es"}}Política de privacidad — PerfectLingua{{else}}Privacy policy — PerfectLingua{{end}}</title>
-  <link rel="stylesheet" href="/static/style.css?v=9">
+  <link rel="stylesheet" href="/static/style.css?v=10">
 </head>
 <body class="privacy-page">
   <main class="privacy-card">
     <header class="privacy-head">
       <a class="back-link" href="/" aria-label="{{if eq .Lang "ca"}}Enrere{{else if eq .Lang "es"}}Atrás{{else}}Back{{end}}">←</a>
-      <a class="brand" href="/"><span class="brand-name">PerfectLingua</span></a>
+      <a class="brand" href="/"><img class="brand-logo" src="/static/PL.png" alt="" width="30" height="30"><span class="brand-name">PerfectLingua</span></a>
       {{template "langmenu" .}}
     </header>
 

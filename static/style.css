@@ -359,3 +359,9 @@ body.resizing { cursor: col-resize; user-select: none; }
 .compare-col { display: flex; flex-direction: column; box-sizing: border-box; overflow-wrap: anywhere; }
 
 .i18n-loading body { visibility: hidden; }
+
+.brand { align-items: center; }
+.brand-logo { width: 30px; height: 30px; object-fit: contain; display: block; flex: 0 0 auto; }
+.login-brand { display: flex; align-items: center; gap: .7rem; }
+.login-logo { width: 48px; height: 48px; object-fit: contain; display: block; flex: 0 0 auto; }
+.privacy-head .brand-logo { width: 26px; height: 26px; }

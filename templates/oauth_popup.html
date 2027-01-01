@@ -3,13 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/png" href="/static/PL.png">
   <title>PerfectLingua</title>
-  <link rel="stylesheet" href="/static/style.css?v=9">
+  <link rel="stylesheet" href="/static/style.css?v=10">
 </head>
 <body class="login-page" data-oauth-result="{{if .OK}}ok{{else}}error{{end}}" data-oauth-target="{{.Target}}" data-oauth-error="{{.Error}}">
   <main class="login-card">
     <div class="login-brand">
-      <h1>PerfectLingua</h1>
+      <img class="login-logo" src="/static/PL.png" alt="" width="48" height="48">
+      <div>
+        <h1>PerfectLingua</h1>
+      </div>
     </div>
     <p class="hint">{{if .OK}}Completing Google sign-in…{{else}}{{.Error}}{{end}}</p>
     <a class="secondary wide button-link" href="/">Return to sign in</a>
