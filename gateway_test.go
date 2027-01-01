@@ -1255,7 +1255,7 @@ func TestStaticAssetsNoStoreAndThemes(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	defer upstream.Close()
 	_, ts := newTestServer(t, testConfig(t, upstream.URL))
-	resp, err := http.Get(ts.URL + "/static/style.css?v=6")
+	resp, err := http.Get(ts.URL + "/static/style.css?v=7")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1276,7 +1276,7 @@ func TestStaticAssetsNoStoreAndThemes(t *testing.T) {
 	}
 	raw, _ = io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if !strings.Contains(string(raw), "/static/style.css?v=6") {
+	if !strings.Contains(string(raw), "/static/style.css?v=7") {
 		t.Fatal("login page does not carry cache-busted stylesheet URL")
 	}
 }

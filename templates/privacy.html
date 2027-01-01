@@ -4,13 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{if eq .Lang "ca"}}Política de privadesa — PerfectLingua{{else if eq .Lang "es"}}Política de privacidad — PerfectLingua{{else}}Privacy policy — PerfectLingua{{end}}</title>
-  <link rel="stylesheet" href="/static/style.css?v=6">
+  <link rel="stylesheet" href="/static/style.css?v=7">
 </head>
 <body class="privacy-page">
   <main class="privacy-card">
     <header class="privacy-head">
-      {{template "langmenu" .}}
+      <a class="back-link" href="/" aria-label="{{if eq .Lang "ca"}}Enrere{{else if eq .Lang "es"}}Atrás{{else}}Back{{end}}">←</a>
       <a class="brand" href="/"><span class="brand-name">PerfectLingua</span></a>
+      {{template "langmenu" .}}
     </header>
 
 {{if eq .Lang "ca"}}
@@ -43,7 +44,6 @@
     <h2>Seguretat</h2>
     <p>Fem servir HTTPS, contrasenyes amb hash Argon2id, testimonis amb hash, galetes HttpOnly/Secure i control d'accés administratiu. Cap sistema no és completament segur; si detecteu un problema, informeu-ne l'administrador.</p>
 
-    <p class="privacy-foot"><a href="/">Torna a l'inici de sessió</a> · <a href="/lang/en?next=/privacy">English</a> · <a href="/lang/es?next=/privacy">Español</a></p>
 {{else if eq .Lang "es"}}
     <h1>Política de privacidad</h1>
     <p class="meta">En vigor: 1 de enero de 2027</p>
@@ -74,7 +74,6 @@
     <h2>Seguridad</h2>
     <p>Usamos HTTPS, contraseñas con hash Argon2id, tokens con hash, cookies HttpOnly/Secure y control de acceso administrativo. Ningún sistema es completamente seguro; si detectas un problema, informa al administrador.</p>
 
-    <p class="privacy-foot"><a href="/">Volver al inicio de sesión</a> · <a href="/lang/en?next=/privacy">English</a> · <a href="/lang/ca?next=/privacy">Català</a></p>
 {{else}}
     <h1>Privacy policy</h1>
     <p class="meta">Effective: 1 January 2027</p>
@@ -105,7 +104,6 @@
     <h2>Security</h2>
     <p>We use HTTPS, Argon2id password hashing, hashed device tokens, HttpOnly/Secure cookies and administrative access controls. No system is completely secure; if you find a problem, report it to the administrator.</p>
 
-    <p class="privacy-foot"><a href="/">Back to sign in</a> · <a href="/lang/ca?next=/privacy">Català</a> · <a href="/lang/es?next=/privacy">Español</a></p>
 {{end}}
   </main>
 </body>

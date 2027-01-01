@@ -269,3 +269,9 @@ body.resizing { cursor: col-resize; user-select: none; }
 .lang-menu-pop a { padding: .42rem .55rem; border-radius: 5px; color: var(--muted); font-size: .82rem; }
 .lang-menu-pop a:hover, .lang-menu-pop a.active { color: var(--text); background: var(--field); }
 .privacy-head { justify-content: flex-start; gap: .75rem; }
+
+.privacy-head { display: flex; align-items: center; gap: .75rem; }
+.privacy-head .brand { margin-right: 0; }
+.privacy-head .lang-menu { margin-left: auto; }
+.back-link { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border: 1px solid var(--border); border-radius: 6px; background: var(--field); color: var(--text); font-size: 1.05rem; line-height: 1; }
+.back-link:hover { border-color: var(--secondary); color: var(--secondary); }

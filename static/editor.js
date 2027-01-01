@@ -625,7 +625,7 @@
       const resp = await fetch('/dashboard/playground/check', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-        body: JSON.stringify({ language: requestedLanguage, text }),
+        body: JSON.stringify({ language: requestedLanguage, text, source: 'editor' }),
         credentials: 'same-origin'
       });
       let data = null;
