@@ -332,7 +332,7 @@ func loadTemplates() (*template.Template, *template.Template, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	dashboard, err := template.New("dashboard.html").Funcs(templateFuncs()).ParseFS(webFS, "templates/topbar.html", "templates/dashboard.html")
+	dashboard, err := template.New("dashboard.html").Funcs(templateFuncs()).ParseFS(webFS, "templates/topbar.html", "templates/stats.html", "templates/dashboard.html")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -340,7 +340,7 @@ func loadTemplates() (*template.Template, *template.Template, error) {
 }
 
 func loadPageTemplate(name string) (*template.Template, error) {
-	return template.New(name).Funcs(templateFuncs()).ParseFS(webFS, "templates/topbar.html", "templates/"+name)
+	return template.New(name).Funcs(templateFuncs()).ParseFS(webFS, "templates/topbar.html", "templates/stats.html", "templates/"+name)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

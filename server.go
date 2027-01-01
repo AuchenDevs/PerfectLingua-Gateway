@@ -33,6 +33,8 @@ type Server struct {
 	dangerTmpl   *template.Template
 	adminTmpl    *template.Template
 	completeTmpl *template.Template
+	popupTmpl    *template.Template
+	privacyTmpl  *template.Template
 	staticFS     http.Handler
 }
 
@@ -64,6 +66,14 @@ func NewServer(cfg Config, store *Store, auth *Auth) (*Server, error) {
 		return nil, err
 	}
 	completeTmpl, err := loadPageTemplate("complete.html")
+	if err != nil {
+		return nil, err
+	}
+	popupTmpl, err := template.ParseFS(webFS, "templates/oauth_popup.html")
+	if err != nil {
+		return nil, err
+	}
+	privacyTmpl, err := template.ParseFS(webFS, "templates/privacy.html")
 	if err != nil {
 		return nil, err
 	}
@@ -99,6 +109,8 @@ func NewServer(cfg Config, store *Store, auth *Auth) (*Server, error) {
 		dangerTmpl:   dangerTmpl,
 		adminTmpl:    adminTmpl,
 		completeTmpl: completeTmpl,
+		popupTmpl:    popupTmpl,
+		privacyTmpl:  privacyTmpl,
 		staticFS:     http.FileServer(http.FS(sub)),
 	}, nil
 }
@@ -111,6 +123,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/auth/google/start", s.handleGoogleStart)
 	mux.HandleFunc("/auth/google/callback", s.handleGoogleCallback)
 	mux.HandleFunc("/auth/status", s.handleAuthStatus)
+	mux.HandleFunc("/lang/", s.handleLanguage)
+	mux.HandleFunc("/i18n.js", s.handleI18NJS)
+	mux.HandleFunc("/privacy", s.handlePrivacy)
 	mux.HandleFunc("/auth/complete", s.handleCompletePassword)
 	mux.HandleFunc("/dashboard", s.handleDashboard)
 	mux.HandleFunc("/dashboard/tokens/create", s.handleCreateToken)
@@ -238,7 +253,11 @@ func (s *Server) currentSession(r *http.Request) *Session {
 	if err != nil {
 		return nil
 	}
-	return s.sessions.Get(c.Value)
+	sess := s.sessions.Get(c.Value)
+	if sess != nil {
+		sess.Lang = requestLang(r)
+	}
+	return sess
 }
 
 func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
@@ -259,6 +278,7 @@ type loginPageData struct {
 	Error         string
 	Username      string
 	GoogleEnabled bool
+	Lang          string
 }
 
 func (s *Server) ensureLoginCSRF(w http.ResponseWriter, r *http.Request) string {
@@ -286,7 +306,7 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, status int,
 	csrf := s.ensureLoginCSRF(w, r)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	_ = s.loginTmpl.ExecuteTemplate(w, "login.html", loginPageData{CSRF: csrf, Error: errMsg, Username: username, GoogleEnabled: s.cfg.GoogleEnabled})
+	_ = s.loginTmpl.ExecuteTemplate(w, "login.html", loginPageData{CSRF: csrf, Error: errMsg, Username: username, GoogleEnabled: s.cfg.GoogleEnabled, Lang: requestLang(r)})
 }
 
 type PageData struct {
@@ -295,10 +315,27 @@ type PageData struct {
 	CSRF     string
 	Page     string
 	Flash    string
+	Lang     string
 }
 
 func (s *Server) pageData(sess *Session, page string) PageData {
-	return PageData{Username: sess.Username, IsAdmin: s.store.IsAdmin(sess.Username), CSRF: sess.CSRF, Page: page}
+	return PageData{Username: sess.Username, IsAdmin: s.store.IsAdmin(sess.Username), CSRF: sess.CSRF, Page: page, Lang: sess.Lang}
+}
+
+type privacyData struct {
+	Lang string
+}
+
+func (s *Server) handlePrivacy(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	setPageSecurityHeaders(w)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_ = s.privacyTmpl.ExecuteTemplate(w, "privacy.html", privacyData{Lang: requestLang(r)})
 }
 
 func (s *Server) renderPage(w http.ResponseWriter, tmpl *template.Template, name string, status int, data any) {
@@ -395,6 +432,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: "gw_login_csrf", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.cfg.CookieSecure, SameSite: http.SameSiteLaxMode})
 	s.setSessionCookie(w, sess.ID)
+	s.ensureTecnoLanguage(w, r, s.store.UserEmail(username))
 	log.Printf("login success username=%s client_ip=%s", username, ip)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
@@ -451,6 +489,7 @@ type DashboardData struct {
 	PublicOrigin      string
 	Stats             StatsSummary
 	StatsJSON         string
+	StatsIntro        string
 }
 
 type AdminData struct {
@@ -459,6 +498,7 @@ type AdminData struct {
 	Tokens            []TokenView
 	Stats             StatsSummary
 	StatsJSON         string
+	StatsIntro        string
 	GeneratedUsername string
 	GeneratedPassword string
 }
@@ -511,10 +551,10 @@ func (s *Server) dashboardData(sess *Session, newURL, newLabel, errMsg, notice s
 	stats := s.store.UserStatsSummary(sess.Username, 30, now)
 	isAdmin := s.store.IsAdmin(sess.Username)
 	return DashboardData{
-		PageData: PageData{Username: sess.Username, IsAdmin: isAdmin, CSRF: sess.CSRF, Page: "dashboard"},
+		PageData: PageData{Username: sess.Username, IsAdmin: isAdmin, CSRF: sess.CSRF, Page: "dashboard", Lang: sess.Lang},
 		Tokens:   views, NewTokenURL: newURL,
 		NewTokenLabel: newLabel, Error: errMsg, Notice: notice, DefaultExpiryDays: s.cfg.TokenDefaultDays,
-		PublicOrigin: s.cfg.PublicOrigin, Stats: stats, StatsJSON: statsJSON(stats),
+		PublicOrigin: s.cfg.PublicOrigin, Stats: stats, StatsJSON: statsJSON(stats), StatsIntro: statsIntro(sess.Lang, stats),
 	}
 }
 
@@ -666,7 +706,7 @@ func (s *Server) adminData(sess *Session) AdminData {
 	}
 	stats := s.store.GlobalStatsSummary(30, now)
 	return AdminData{
-		PageData: s.pageData(sess, "admin"), Users: views, Tokens: tokens, Stats: stats, StatsJSON: statsJSON(stats),
+		PageData: s.pageData(sess, "admin"), Users: views, Tokens: tokens, Stats: stats, StatsJSON: statsJSON(stats), StatsIntro: statsIntro(sess.Lang, stats),
 	}
 }
 

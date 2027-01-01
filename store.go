@@ -25,6 +25,7 @@ const (
 
 type UserRecord struct {
 	Username       string                `json:"username"`
+	Name           string                `json:"name,omitempty"` // Google profile display name
 	PasswordHash   string                `json:"passwordHash"`
 	Email          string                `json:"email,omitempty"`
 	Admin          bool                  `json:"admin,omitempty"`
@@ -410,6 +411,41 @@ func (s *Store) FindOrCreateOAuthUser(email string) (UserRecord, bool, error) {
 	return rec, true, nil
 }
 
+func (s *Store) UserEmail(username string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := s.userIndexLocked(username); i >= 0 {
+		return s.state.Users[i].Email
+	}
+	return ""
+}
+
+func (s *Store) UserDisplayName(username string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := s.userIndexLocked(username); i >= 0 && s.state.Users[i].Name != "" {
+		return s.state.Users[i].Name
+	}
+	return username
+}
+
+func (s *Store) SetDisplayName(username, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" || len([]rune(name)) > 100 || strings.ContainsAny(name, "\x00\r\n") {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.userIndexLocked(username)
+	if i < 0 || s.state.Users[i].Name == name {
+		return nil
+	}
+	s.state.Users[i].Name = name
+	s.state.Users[i].UpdatedAt = time.Now().UTC().Truncate(time.Second)
+	s.dirty = true
+	return nil
+}
+
 func (s *Store) IsAdmin(username string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -550,8 +586,8 @@ func validateUsername(username string) (string, error) {
 }
 
 func validateNewPassword(password string) error {
-	if len(password) < 12 {
-		return errors.New("password must be at least 12 characters")
+	if len(password) < 8 {
+		return errors.New("password must be at least 8 characters")
 	}
 	if len(password) > 1024 {
 		return errors.New("password must be at most 1024 characters")

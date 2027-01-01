@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PerfectLingua</title>
+  <link rel="stylesheet" href="/static/style.css?v=5">
+</head>
+<body class="login-page" data-oauth-result="{{if .OK}}ok{{else}}error{{end}}" data-oauth-target="{{.Target}}" data-oauth-error="{{.Error}}">
+  <main class="login-card">
+    <div class="login-brand">
+      <h1>PerfectLingua</h1>
+    </div>
+    <p class="hint">{{if .OK}}Completing Google sign-in…{{else}}{{.Error}}{{end}}</p>
+    <a class="secondary wide button-link" href="/">Return to sign in</a>
+  </main>
+  <script src="/static/oauth-popup.js" defer></script>
+</body>
+</html>

@@ -405,7 +405,7 @@ func TestGoogleOAuthAutoRegisterPendingGateAndSetPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	shortBody := readRespBody(t, r)
-	if r.StatusCode != http.StatusBadRequest || !strings.Contains(shortBody, "at least 12") {
+	if r.StatusCode != http.StatusBadRequest || !strings.Contains(shortBody, "at least 8") {
 		t.Fatalf("short password response %d %s", r.StatusCode, shortBody)
 	}
 	newPassword := "new-strong-password-123"
@@ -1026,7 +1026,7 @@ func TestEyeToggleAndPasswordFieldPresence(t *testing.T) {
 		t.Fatal(err)
 	}
 	js := readRespBody(t, resp)
-	for _, needle := range []string{"password-toggle", "Show password", "Hide password", "input.type = show ? 'text' : 'password'", "copy-generated-password", "/auth/status", "window.open"} {
+	for _, needle := range []string{"password-toggle", "Show password", "Hide password", "input.type = show ? 'text' : 'password'", "copy-generated-password", "popup=1", "perfectlingua-oauth", "window.open"} {
 		if !strings.Contains(js, needle) {
 			t.Fatalf("app.js missing %q", needle)
 		}

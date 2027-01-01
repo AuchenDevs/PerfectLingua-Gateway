@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.Lang}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{.CSRF}}">
   <title>Admin — PerfectLingua</title>
-  <link rel="stylesheet" href="/static/style.css?v=4">
+  <link rel="stylesheet" href="/static/style.css?v=5">
 </head>
 <body>
   {{template "topbar" .}}
@@ -15,7 +15,7 @@
     {{if .GeneratedPassword}}
     <section class="panel highlight" aria-labelledby="generated-password-heading">
       <div class="panel-head">
-        <h2 id="generated-password-heading">New password for {{.GeneratedUsername}}</h2>
+        <h2 id="generated-password-heading">New password for <span>{{.GeneratedUsername}}</span></h2>
         <span class="tag">Shown once</span>
       </div>
       <p class="hint">Copy this password now. It is not stored and cannot be shown again.</p>
@@ -30,21 +30,9 @@
     <section class="panel" aria-labelledby="global-stats-heading">
       <div class="panel-head">
         <h2 id="global-stats-heading">All-user stats</h2>
-        <span class="meta">All time · 30-day chart</span>
+        <span class="meta">All time · last 30 days</span>
       </div>
-      <div class="stats-grid">
-        <div class="stat"><span class="stat-value">{{.Stats.TotalWords}}</span><span class="meta">Total words</span></div>
-        <div class="stat"><span class="stat-value">{{.Stats.TotalErrors}}</span><span class="meta">Total mistakes</span></div>
-        <div class="stat"><span class="stat-value">{{.Stats.TotalChecks}}</span><span class="meta">Checks</span></div>
-      </div>
-      {{if .Stats.TopMistakes}}
-      <div class="mistakes-list" aria-label="Most common mistakes">
-        <span class="meta">Most common mistakes</span>
-        {{range .Stats.TopMistakes}}<span class="rule-chip">{{.Rule}} <b>{{.Count}}</b></span>{{end}}
-      </div>
-      {{else}}<p class="hint">No detailed mistake data yet.</p>{{end}}
-      <div class="stats-chart" data-stats="{{.StatsJSON}}" aria-label="Words and mistakes per day"></div>
-      <p class="chart-legend"><span class="legend-words">Words</span> <span class="legend-errors">Mistakes</span> · daily totals (UTC)</p>
+      {{template "statsbody" .}}
     </section>
 
     <section class="panel" id="users" aria-labelledby="users-heading">
@@ -60,13 +48,13 @@
         </label>
         <label>Password
           <span class="password-wrap">
-            <input name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password">
+            <input name="password" type="password" required minlength="8" maxlength="1024" autocomplete="new-password">
             <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
           </span>
         </label>
         <label>Confirm password
           <span class="password-wrap">
-            <input name="password_confirm" type="password" required minlength="12" maxlength="1024" autocomplete="new-password">
+            <input name="password_confirm" type="password" required minlength="8" maxlength="1024" autocomplete="new-password">
             <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
           </span>
         </label>
@@ -98,13 +86,13 @@
                     </label>
                     <label>New password
                       <span class="password-wrap">
-                        <input name="new_password" type="password" minlength="12" maxlength="1024" autocomplete="new-password" placeholder="Leave blank to keep">
+                        <input name="new_password" type="password" minlength="8" maxlength="1024" autocomplete="new-password" placeholder="Leave blank to keep">
                         <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
                       </span>
                     </label>
                     <label>Confirm
                       <span class="password-wrap">
-                        <input name="new_password_confirm" type="password" minlength="12" maxlength="1024" autocomplete="new-password" placeholder="Repeat new password">
+                        <input name="new_password_confirm" type="password" minlength="8" maxlength="1024" autocomplete="new-password" placeholder="Repeat new password">
                         <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
                       </span>
                     </label>
@@ -159,6 +147,8 @@
       </div>
     </section>
   </main>
-  <script src="/static/app.js?v=4" defer></script>
+  <script src="/i18n.js" defer></script>
+  <script src="/static/i18n-dom.js" defer></script>
+  <script src="/static/app.js?v=5" defer></script>
 </body>
 </html>

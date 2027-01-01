@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.Lang}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{.CSRF}}">
   <title>Dashboard — PerfectLingua</title>
-  <link rel="stylesheet" href="/static/style.css?v=4">
+  <link rel="stylesheet" href="/static/style.css?v=5">
 </head>
 <body>
   {{template "topbar" .}}
@@ -19,7 +19,7 @@
         <h2 id="new-token-heading">New extension URL</h2>
         <span class="tag">Shown once</span>
       </div>
-      <p class="hint">For “{{.NewTokenLabel}}”. Copy it now; it cannot be recovered later.</p>
+      <p class="hint">For “<strong>{{.NewTokenLabel}}</strong>”. <span>Copy it now; it cannot be recovered later.</span></p>
       <div class="copy-row">
         <input id="new-token-url" type="text" readonly value="{{.NewTokenURL}}" aria-label="New extension URL">
         <button type="button" id="copy-new-token" class="primary">Copy URL</button>
@@ -100,27 +100,13 @@
     <section class="panel" id="stats" aria-labelledby="stats-heading">
       <div class="panel-head">
         <h2 id="stats-heading">Your stats</h2>
-        <span class="meta">All time · 30-day chart</span>
+        <span class="meta">All time · last 30 days</span>
       </div>
-      <div class="stats-grid">
-        <div class="stat"><span class="stat-value">{{.Stats.TotalWords}}</span><span class="meta">Total words</span></div>
-        <div class="stat"><span class="stat-value">{{.Stats.TotalErrors}}</span><span class="meta">Total mistakes</span></div>
-        <div class="stat"><span class="stat-value">{{.Stats.TotalChecks}}</span><span class="meta">Checks</span></div>
-      </div>
-      {{if .Stats.Detailed}}
-        {{if .Stats.TopMistakes}}
-        <div class="mistakes-list" aria-label="Most common mistakes">
-          <span class="meta">Most common mistakes</span>
-          {{range .Stats.TopMistakes}}<span class="rule-chip">{{.Rule}} <b>{{.Count}}</b></span>{{end}}
-        </div>
-        {{else}}<p class="hint">No mistakes recorded yet.</p>{{end}}
-      {{else}}
-        <p class="hint">Detailed stats are off. Only total words, checks and errors are stored.</p>
-      {{end}}
-      <div class="stats-chart" data-stats="{{.StatsJSON}}" aria-label="Words and mistakes per day"></div>
-      <p class="chart-legend"><span class="legend-words">Words</span> <span class="legend-errors">Mistakes</span> · daily totals (UTC)</p>
+      {{template "statsbody" .}}
     </section>
   </main>
-  <script src="/static/app.js?v=4" defer></script>
+  <script src="/i18n.js" defer></script>
+  <script src="/static/i18n-dom.js" defer></script>
+  <script src="/static/app.js?v=5" defer></script>
 </body>
 </html>

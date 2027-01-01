@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"regexp"
 	"sort"
 	"time"
@@ -223,4 +224,18 @@ func (s *Store) GlobalStatsSummary(days int, now time.Time) StatsSummary {
 		}
 	}
 	return summarizeStats(detailed, all, days, now)
+}
+
+func statsIntro(lang string, st StatsSummary) string {
+	if st.TotalChecks == 0 && st.TotalWords == 0 && st.TotalErrors == 0 {
+		return ""
+	}
+	switch lang {
+	case "ca":
+		return fmt.Sprintf("Has comprovat %d paraules en %d comprovacions i has trobat %d errors.", st.TotalWords, st.TotalChecks, st.TotalErrors)
+	case "es":
+		return fmt.Sprintf("Has comprobado %d palabras en %d comprobaciones y has encontrado %d errores.", st.TotalWords, st.TotalChecks, st.TotalErrors)
+	default:
+		return fmt.Sprintf("You checked %d words in %d checks and found %d mistakes.", st.TotalWords, st.TotalChecks, st.TotalErrors)
+	}
 }

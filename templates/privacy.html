@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{if eq .Lang "ca"}}Política de privadesa — PerfectLingua{{else if eq .Lang "es"}}Política de privacidad — PerfectLingua{{else}}Privacy policy — PerfectLingua{{end}}</title>
+  <link rel="stylesheet" href="/static/style.css?v=5">
+</head>
+<body class="privacy-page">
+  <main class="privacy-card">
+    <header class="privacy-head">
+      <a class="brand" href="/"><span class="brand-name">PerfectLingua</span></a>
+      <nav class="lang-switch" aria-label="Language">
+        <a href="/lang/en?next=/privacy"{{if eq .Lang "en"}} class="active"{{end}}>EN</a>
+        <a href="/lang/es?next=/privacy"{{if eq .Lang "es"}} class="active"{{end}}>ES</a>
+        <a href="/lang/ca?next=/privacy"{{if eq .Lang "ca"}} class="active"{{end}}>CA</a>
+      </nav>
+    </header>
+
+{{if eq .Lang "ca"}}
+    <h1>Política de privadesa</h1>
+    <p class="meta">En vigor: 1 de gener de 2027</p>
+    <p>PerfectLingua Gateway és un servei privat de correcció lingüística allotjat en un servidor privat (VPS) a Suïssa i operat per l'administrador d'aquesta instància. Aquesta política s'aplica al lloc web, al tauler i a l'API del gateway. El responsable del tractament és l'administrador de la instància; podeu contactar-lo a través del repositori del projecte: <a href="https://github.com/AuchenDevs/PerfectLingua-Gateway/issues">github.com/AuchenDevs/PerfectLingua-Gateway</a>.</p>
+
+    <h2>Dades que tractem</h2>
+    <ul>
+      <li><strong>Compte:</strong> nom d'usuari, contrasenya xifrada amb Argon2id (no es desa mai en text pla), adreça de correu i, si inicieu sessió amb Google, el nom del perfil i l'identificador permanent del compte de Google.</li>
+      <li><strong>Sessions i seguretat:</strong> galetes de sessió i protecció CSRF, estat d'inici de sessió amb Google, adreça IP i metadades tècniques de les sol·licituds (registres del servidor) per a la seguretat i la limitació de peticions.</li>
+      <li><strong>Testimonis de dispositiu:</strong> nom, dates de creació/caducitat/ús i el hash SHA-256 del testimoni; el valor original només es mostra una vegada.</li>
+      <li><strong>Estadístiques d'ús:</strong> totals de paraules, comprovacions i errors, i opcionalment recomptes per regla. Les estadístiques detallades es poden desactivar des del tauler.</li>
+      <li><strong>Text comprovat:</strong> el text s'envia al motor lingüístic local del mateix servidor per respondre la sol·licitud i no es desa com a document. Les comprovacions només actualitzen les estadístiques agregades.</li>
+      <li><strong>Preferències locals:</strong> l'idioma i les preferències de la interfície es guarden en galetes o emmagatzematge local del navegador.</li>
+    </ul>
+
+    <h2>Finalitats i bases jurídiques</h2>
+    <p>Tractem aquestes dades per prestar el servei de correcció, gestionar comptes i sessions, protegir el servei contra abusos i millorar-ne l'estabilitat. Les bases són l'execució del contracte o de la relació d'ús, l'interès legítim en la seguretat del servei i, quan correspon, el consentiment per a l'inici de sessió amb Google. No venem dades personals ni fem servir publicitat, analítica de tercers ni rastreig entre llocs.</p>
+
+    <h2>Proveïdors i ubicació</h2>
+    <p>El servidor i l'emmagatzematge d'estat es troben a Suïssa. L'inici de sessió amb Google implica una comunicació amb Google Ireland Limited / Google LLC segons les condicions i la política de privadesa de Google. Fora d'aquest cas, no transferim dades a tercers països llevat que sigui necessari per prestar el servei o ho exigeixi la llei.</p>
+
+    <h2>Conservació</h2>
+    <p>Les dades del compte es conserven mentre el compte sigui actiu i fins que se n'elimini. Les sessions caduquen segons la configuració del gateway. Els testimonis es conserven fins que caduquen o es revoquen; els revocats o caducats es poden eliminar després d'un període de neteja. Les estadístiques romanen mentre el compte existeixi o fins que l'administrador les esborri. Els registres tècnics es conserven el temps necessari per a la seguretat i l'explotació del servei.</p>
+
+    <h2>Drets</h2>
+    <p>D'acord amb la Llei federal suïssa de protecció de dades (LPD / nLPD) i, quan sigui aplicable, el Reglament general de protecció de dades de la UE (RGPD), podeu sol·licitar accés, rectificació, esborrament, limitació, portabilitat o oposició al tractament, i retirar el consentiment en qualsevol moment sense afectar la licitud del tractament anterior. Per exercir-los, contacteu l'administrador del servei. També podeu presentar una reclamació davant l'autoritat de protecció de dades competent, a Suïssa el Comissionat Federal de Protecció de Dades i d'Informació (FDPIC / EDÖB), o davant l'autoritat de control del vostre país de residència a la UE/EEE.</p>
+
+    <h2>Seguretat</h2>
+    <p>Fem servir HTTPS, contrasenyes amb hash Argon2id, testimonis amb hash, galetes HttpOnly/Secure i control d'accés administratiu. Cap sistema no és completament segur; si detecteu un problema, informeu-ne l'administrador.</p>
+
+    <p class="privacy-foot"><a href="/">Torna a l'inici de sessió</a> · <a href="/lang/en?next=/privacy">English</a> · <a href="/lang/es?next=/privacy">Español</a></p>
+{{else if eq .Lang "es"}}
+    <h1>Política de privacidad</h1>
+    <p class="meta">En vigor: 1 de enero de 2027</p>
+    <p>PerfectLingua Gateway es un servicio privado de corrección lingüística alojado en un servidor privado (VPS) en Suiza y operado por el administrador de esta instancia. Esta política se aplica al sitio web, al panel y a la API del gateway. El responsable del tratamiento es el administrador de la instancia; puedes contactarlo a través del repositorio del proyecto: <a href="https://github.com/AuchenDevs/PerfectLingua-Gateway/issues">github.com/AuchenDevs/PerfectLingua-Gateway</a>.</p>
+
+    <h2>Datos que tratamos</h2>
+    <ul>
+      <li><strong>Cuenta:</strong> nombre de usuario, contraseña cifrada con Argon2id (nunca en texto plano), dirección de correo y, si inicias sesión con Google, el nombre del perfil y el identificador permanente de la cuenta de Google.</li>
+      <li><strong>Sesiones y seguridad:</strong> cookies de sesión y protección CSRF, estado del inicio de sesión con Google, dirección IP y metadatos técnicos de las solicitudes (registros del servidor) para seguridad y limitación de peticiones.</li>
+      <li><strong>Tokens de dispositivo:</strong> nombre, fechas de creación/caducidad/uso y el hash SHA-256 del token; el valor original solo se muestra una vez.</li>
+      <li><strong>Estadísticas de uso:</strong> totales de palabras, comprobaciones y errores y, opcionalmente, recuentos por regla. Las estadísticas detalladas se pueden desactivar desde el panel.</li>
+      <li><strong>Texto comprobado:</strong> el texto se envía al motor lingüístico local del mismo servidor para responder a la solicitud y no se guarda como documento. Las comprobaciones solo actualizan estadísticas agregadas.</li>
+      <li><strong>Preferencias locales:</strong> el idioma y las preferencias de la interfaz se guardan en cookies o almacenamiento local del navegador.</li>
+    </ul>
+
+    <h2>Finalidades y bases jurídicas</h2>
+    <p>Tratamos estos datos para prestar el servicio de corrección, gestionar cuentas y sesiones, proteger el servicio frente a abusos y mejorar su estabilidad. Las bases son la ejecución del contrato o relación de uso, el interés legítimo en la seguridad del servicio y, cuando corresponde, el consentimiento para el inicio de sesión con Google. No vendemos datos personales ni usamos publicidad, analítica de terceros ni rastreo entre sitios.</p>
+
+    <h2>Proveedores y ubicación</h2>
+    <p>El servidor y el almacenamiento de estado se encuentran en Suiza. El inicio de sesión con Google implica una comunicación con Google Ireland Limited / Google LLC conforme a las condiciones y la política de privacidad de Google. Fuera de ese caso, no transferimos datos a terceros países salvo que sea necesario para prestar el servicio o lo exija la ley.</p>
+
+    <h2>Conservación</h2>
+    <p>Los datos de la cuenta se conservan mientras la cuenta esté activa y hasta su eliminación. Las sesiones caducan según la configuración del gateway. Los tokens se conservan hasta que caducan o se revocan; los revocados o caducados pueden eliminarse tras un periodo de limpieza. Las estadísticas permanecen mientras exista la cuenta o hasta que el administrador las borre. Los registros técnicos se conservan el tiempo necesario para la seguridad y la operación del servicio.</p>
+
+    <h2>Derechos</h2>
+    <p>De acuerdo con la Ley federal suiza de protección de datos (LPD / nLPD) y, cuando sea aplicable, el Reglamento General de Protección de Datos de la UE (RGPD), puedes solicitar acceso, rectificación, supresión, limitación, portabilidad u oposición al tratamiento, y retirar el consentimiento en cualquier momento sin afectar a la licitud del tratamiento anterior. Para ejercerlos, contacta con el administrador del servicio. También puedes presentar una reclamación ante la autoridad de protección de datos competente, en Suiza el Comisionado Federal de Protección de Datos e Información (FDPIC / EDÖB), o ante la autoridad de control de tu país de residencia en la UE/EEE.</p>
+
+    <h2>Seguridad</h2>
+    <p>Usamos HTTPS, contraseñas con hash Argon2id, tokens con hash, cookies HttpOnly/Secure y control de acceso administrativo. Ningún sistema es completamente seguro; si detectas un problema, informa al administrador.</p>
+
+    <p class="privacy-foot"><a href="/">Volver al inicio de sesión</a> · <a href="/lang/en?next=/privacy">English</a> · <a href="/lang/ca?next=/privacy">Català</a></p>
+{{else}}
+    <h1>Privacy policy</h1>
+    <p class="meta">Effective: 1 January 2027</p>
+    <p>PerfectLingua Gateway is a private proofreading service hosted on a private VPS in Switzerland and operated by the administrator of this instance. This policy covers the website, dashboard and gateway API. The data controller is the administrator of this instance; you can contact them through the project repository: <a href="https://github.com/AuchenDevs/PerfectLingua-Gateway/issues">github.com/AuchenDevs/PerfectLingua-Gateway</a>.</p>
+
+    <h2>Data we process</h2>
+    <ul>
+      <li><strong>Account:</strong> username, Argon2id password hash (never plaintext), email address and, if you sign in with Google, Google profile name and permanent Google account ID.</li>
+      <li><strong>Sessions and security:</strong> session and CSRF cookies, Google sign-in state, IP address and technical request metadata (server logs) for security and rate limiting.</li>
+      <li><strong>Device tokens:</strong> label, creation/expiry/last-used dates and SHA-256 token hash; the original token is shown once only.</li>
+      <li><strong>Usage statistics:</strong> totals for words, checks and mistakes and optional per-rule counts. Detailed statistics can be switched off in the dashboard.</li>
+      <li><strong>Checked text:</strong> text is sent to the local language engine on the same server to answer the request and is not stored as a document. Checks only update aggregate statistics.</li>
+      <li><strong>Local preferences:</strong> language and interface preferences are stored in browser cookies or local storage.</li>
+    </ul>
+
+    <h2>Purposes and legal bases</h2>
+    <p>We process this data to provide the proofreading service, manage accounts and sessions, protect the service from abuse and keep it stable. The bases are performance of the service relationship, legitimate interest in service security and, where applicable, consent for Google sign-in. We do not sell personal data and do not use advertising, third-party analytics or cross-site tracking.</p>
+
+    <h2>Providers and location</h2>
+    <p>The server and state storage are located in Switzerland. Google sign-in communicates with Google Ireland Limited / Google LLC under Google's terms and privacy policy. Otherwise we do not transfer data to third countries unless needed to provide the service or required by law.</p>
+
+    <h2>Retention</h2>
+    <p>Account data is kept while the account is active and until deletion. Sessions expire according to gateway configuration. Tokens are kept until they expire or are revoked; revoked or expired tokens may be removed after a cleanup period. Statistics remain while the account exists or until the administrator deletes them. Technical logs are kept only as long as needed for security and operation.</p>
+
+    <h2>Your rights</h2>
+    <p>Under the Swiss Federal Act on Data Protection (FADP / nFADP) and, where applicable, the EU General Data Protection Regulation (GDPR), you may request access, rectification, erasure, restriction, portability or objection to processing, and withdraw consent at any time without affecting the lawfulness of earlier processing. To exercise these rights, contact the service administrator. You may also complain to the competent data protection authority: in Switzerland the Federal Data Protection and Information Commissioner (FDPIC / EDÖB), or the supervisory authority in your EU/EEA country of residence.</p>
+
+    <h2>Security</h2>
+    <p>We use HTTPS, Argon2id password hashing, hashed device tokens, HttpOnly/Secure cookies and administrative access controls. No system is completely secure; if you find a problem, report it to the administrator.</p>
+
+    <p class="privacy-foot"><a href="/">Back to sign in</a> · <a href="/lang/ca?next=/privacy">Català</a> · <a href="/lang/es?next=/privacy">Español</a></p>
+{{end}}
+  </main>
+</body>
+</html>
