@@ -23,7 +23,7 @@
     }
     if (node.nodeType !== 1) return;
     const tag = node.tagName;
-    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'CODE' || tag === 'PRE' || tag === 'TEXTAREA') return;
+    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'CODE' || tag === 'PRE') return;
     for (const attr of ['placeholder', 'title', 'aria-label']) {
       const raw = node.getAttribute(attr);
       if (!raw) continue;
@@ -33,6 +33,7 @@
     if (tag === 'INPUT' && (node.type === 'submit' || node.type === 'button') && node.value) {
       node.value = translateString(node.value);
     }
+    if (tag === 'TEXTAREA') return;
     for (const child of node.childNodes) translateNode(child);
   }
 

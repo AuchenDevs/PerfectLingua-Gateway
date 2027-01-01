@@ -304,3 +304,82 @@ func TestRootEditorUsesSelectedLanguageAndLangMenu(t *testing.T) {
 		t.Fatalf("root i18n dictionary not Catalan")
 	}
 }
+
+func TestDebugExcludedAndExtensionChecksCountInStats(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("{\"language\":{\"code\":\"es-ES\"},\"matches\":[{\"message\":\"m\",\"shortMessage\":\"short\",\"offset\":0,\"length\":4,\"rule\":{\"id\":\"TEST_RULE\",\"description\":\"Test\"},\"replacements\":[]}]}"))
+	}))
+	defer upstream.Close()
+	srv, ts := newTestServer(t, testConfig(t, upstream.URL))
+	client := newJarClient(t, false)
+	csrf, _ := loginAdmin(t, ts, client)
+	check := func(body string) int {
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/dashboard/playground/check", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-CSRF-Token", csrf)
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := check("{\"language\":\"es-ES\",\"text\":\"hola mundo\",\"source\":\"debug\"}"); code != 200 {
+		t.Fatalf("debug check status=%d", code)
+	}
+	sum := srv.store.UserStatsSummary("admin", 30, time.Now())
+	if sum.TotalChecks != 0 || sum.TotalWords != 0 {
+		t.Fatalf("debug check counted in stats: %+v", sum)
+	}
+	if code := check("{\"language\":\"es-ES\",\"text\":\"hola mundo\",\"source\":\"editor\"}"); code != 200 {
+		t.Fatalf("editor check status=%d", code)
+	}
+	sum = srv.store.UserStatsSummary("admin", 30, time.Now())
+	if sum.TotalChecks != 1 || sum.TotalWords != 2 || sum.TotalErrors != 1 {
+		t.Fatalf("editor check stats wrong: %+v", sum)
+	}
+
+	_, secret, err := srv.store.CreateToken("admin", "Extension", 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"language": {"es-ES"}, "text": {"hola mundo"}}
+	resp, err := client.PostForm(ts.URL+"/api/"+secret+"/v2/check", form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("extension check status=%d", resp.StatusCode)
+	}
+	sum = srv.store.UserStatsSummary("admin", 30, time.Now())
+	if sum.TotalChecks != 2 {
+		t.Fatalf("extension check not counted: %+v", sum)
+	}
+}
+
+func TestPrivacyHeaderAndNoFooter(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer upstream.Close()
+	_, ts := newTestServer(t, testConfig(t, upstream.URL))
+	resp, err := http.Get(ts.URL + "/privacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := readRespBody(t, resp)
+	if !strings.Contains(body, "class=\"back-link\"") || !strings.Contains(body, "class=\"lang-menu\"") || strings.Contains(body, "class=\"privacy-foot\"") {
+		t.Fatalf("privacy header/footer wrong")
+	}
+	if strings.Index(body, "back-link") > strings.Index(body, "lang-menu") {
+		t.Fatal("back arrow should be left of language menu")
+	}
+	resp, err = http.Get(ts.URL + "/static/style.css?v=7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := readRespBody(t, resp)
+	if !strings.Contains(css, ".privacy-head .lang-menu { margin-left: auto; }") {
+		t.Fatal("privacy language menu is not right-aligned")
+	}
+}

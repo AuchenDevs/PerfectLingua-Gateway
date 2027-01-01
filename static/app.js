@@ -203,7 +203,7 @@
       const resp = await fetch('/dashboard/playground/check', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-        body: JSON.stringify({ language: language, text: text }),
+        body: JSON.stringify({ language: language, text: text, source: 'debug' }),
         credentials: 'same-origin'
       });
       let data = null;
@@ -287,9 +287,13 @@
       host.appendChild(empty);
       return;
     }
-    const W = 560, H = 180, left = 34, right = 10, top = 14, bottom = 28;
+    const W = 560, H = 180, left = 34, right = 12, top = 14, bottom = 28;
     const plotW = W - left - right, plotH = H - top - bottom;
     const max = Math.max(1, ...days.map((d) => Number(d[key]) || 0));
+    const n = Math.max(1, days.length);
+    const step = plotW / Math.max(1, n - 1);
+    const xAt = (i) => left + (n === 1 ? plotW / 2 : step * i);
+    const yAt = (v) => top + plotH - ((Number(v) || 0) / max) * plotH;
     const svg = chartEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': tr(isWords ? 'Words checked per day' : 'Mistakes found per day') });
     svg.setAttribute('class', 'chart-svg');
     for (let i = 0; i <= 2; i++) {
@@ -299,25 +303,26 @@
       label.textContent = String(Math.round(max * (1 - i / 2)));
       svg.appendChild(label);
     }
-    const n = Math.max(1, days.length);
-    const step = plotW / n;
-    const barW = Math.max(2, step * 0.58);
+    const points = days.map((d, i) => [xAt(i), yAt(d[key])]);
+    if (points.length > 0) {
+      const line = points.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+      const area = line + ' L' + points[points.length - 1][0].toFixed(1) + ' ' + (top + plotH).toFixed(1) + ' L' + points[0][0].toFixed(1) + ' ' + (top + plotH).toFixed(1) + ' Z';
+      svg.appendChild(chartEl('path', { d: area, fill: color, opacity: 0.12 }));
+      svg.appendChild(chartEl('path', { d: line, fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    }
     days.forEach((d, i) => {
-      const cx = left + step * (i + 0.5);
       const value = Number(d[key]) || 0;
-      const h = (value / max) * plotH;
+      const x = xAt(i), y = yAt(value);
       if (value > 0) {
-        const bar = chartEl('rect', {
-          x: cx - barW / 2, y: top + plotH - h, width: barW, height: Math.max(1, h),
-          rx: 2, fill: color, opacity: 0.9
-        });
-        const titleNode = chartEl('title', {});
-        titleNode.textContent = d.date + ': ' + value + ' ' + tr(isWords ? 'words' : 'mistakes');
-        bar.appendChild(titleNode);
-        svg.appendChild(bar);
+        svg.appendChild(chartEl('circle', { cx: x, cy: y, r: 2.3, fill: color, stroke: '#2b2128', 'stroke-width': 1 }));
       }
+      const hit = chartEl('circle', { cx: x, cy: y, r: 5, fill: 'transparent' });
+      const titleNode = chartEl('title', {});
+      titleNode.textContent = d.date + ': ' + value + ' ' + tr(isWords ? 'words' : 'mistakes');
+      hit.appendChild(titleNode);
+      svg.appendChild(hit);
       if (i === 0 || i === n - 1 || i === Math.floor((n - 1) / 2)) {
-        const lab = chartEl('text', { x: cx, y: H - 10, 'text-anchor': 'middle', fill: '#a88b96', 'font-size': 9 });
+        const lab = chartEl('text', { x, y: H - 10, 'text-anchor': 'middle', fill: '#a88b96', 'font-size': 9 });
         lab.textContent = String(d.date || '').slice(5);
         svg.appendChild(lab);
       }

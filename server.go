@@ -1136,6 +1136,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 type playgroundRequest struct {
 	Language string `json:"language"`
 	Text     string `json:"text"`
+	Source   string `json:"source"`
 }
 
 type playgroundMatch struct {
@@ -1282,7 +1283,9 @@ func (s *Server) handlePlaygroundCheck(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Matches = append(out.Matches, pm)
 	}
-	s.recordCheck(sess.Username, "session:"+sess.ID, req.Text, parsed.ruleIDs())
+	if req.Source != "debug" {
+		s.recordCheck(sess.Username, "session:"+sess.ID, req.Text, parsed.ruleIDs())
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
