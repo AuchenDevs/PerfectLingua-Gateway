@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PerfectLingua — Sign in</title>
+  <link rel="stylesheet" href="/static/style.css?v=3">
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <div class="login-brand">
+      <h1>PerfectLingua</h1>
+      <p class="muted">Private proofreading gateway</p>
+    </div>
+    {{if .Error}}<div class="alert error" role="alert">{{.Error}}</div>{{end}}
+    <form method="post" action="/login" autocomplete="on">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <label for="username">Username</label>
+      <input id="username" name="username" type="text" value="{{.Username}}" required autocomplete="username" autofocus>
+      <label for="password">Password</label>
+      <span class="password-wrap">
+        <input id="password" name="password" type="password" required autocomplete="current-password">
+        <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
+      </span>
+      <button type="submit" class="primary wide">Sign in</button>
+    </form>
+    {{if .GoogleEnabled}}
+    <div class="login-divider"><span>or</span></div>
+    <a class="google-btn wide" href="/auth/google/start">Continue with Google</a>
+    {{end}}
+    <p class="login-foot">es-ES · ca-ES · en-AU</p>
+  </main>
+  <script src="/static/app.js?v=3" defer></script>
+</body>
+</html>

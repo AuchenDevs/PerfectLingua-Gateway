@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{.CSRF}}">
+  <title>Danger zone — PerfectLingua</title>
+  <link rel="stylesheet" href="/static/style.css?v=3">
+</head>
+<body>
+  {{template "topbar" .}}
+  <main class="container">
+    <h1 class="page-title">Danger zone</h1>
+    {{if .Error}}<div class="alert error" role="alert">{{.Error}}</div>{{end}}
+    {{if .Notice}}<div class="alert success" role="status">{{.Notice}}</div>{{end}}
+
+    <section class="panel danger-panel" id="account" aria-labelledby="account-heading">
+      <div class="panel-head">
+        <h2 id="account-heading">Change password</h2>
+        <span class="meta">{{.Username}}</span>
+      </div>
+      <p class="hint">Updates your password and signs out your other sessions. Minimum 12 characters.</p>
+      <form method="post" action="/danger/password" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <label>Current password
+          <span class="password-wrap">
+            <input name="current_password" type="password" required maxlength="1024" autocomplete="current-password">
+            <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
+          </span>
+        </label>
+        <label>New password
+          <span class="password-wrap">
+            <input name="new_password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password">
+            <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
+          </span>
+        </label>
+        <label>Confirm new password
+          <span class="password-wrap">
+            <input name="new_password_confirm" type="password" required minlength="12" maxlength="1024" autocomplete="new-password">
+            <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
+          </span>
+        </label>
+        <button type="submit" class="primary">Change password</button>
+      </form>
+    </section>
+
+    <section class="panel danger-panel" id="stats-settings" aria-labelledby="stats-settings-heading">
+      <div class="panel-head">
+        <h2 id="stats-settings-heading">Statistics privacy</h2>
+        <span class="meta">{{if .BasicStatsOnly}}Basic only{{else}}Detailed{{end}}</span>
+      </div>
+      <p class="hint">Detailed stats store which rule IDs caught mistakes, per day. Basic mode keeps only total words, total errors, checks and daily word/error totals.</p>
+      <form method="post" action="/danger/stats" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <label class="checkbox-row">
+          <input type="checkbox" name="detailed" value="1"{{if not .BasicStatsOnly}} checked{{end}}>
+          Store detailed statistics (mistake rule breakdown)
+        </label>
+        <button type="submit" class="primary">Save stats setting</button>
+      </form>
+      <p class="callout warning">Turning detailed stats off deletes stored mistake rule breakdowns. Total words and total errors remain.</p>
+    </section>
+  </main>
+  <script src="/static/app.js?v=3" defer></script>
+</body>
+</html>

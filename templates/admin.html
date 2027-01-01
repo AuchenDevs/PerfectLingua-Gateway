@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{.CSRF}}">
+  <title>Admin — PerfectLingua</title>
+  <link rel="stylesheet" href="/static/style.css?v=3">
+</head>
+<body>
+  {{template "topbar" .}}
+  <main class="container">
+    <h1 class="page-title">Admin</h1>
+
+    {{if .GeneratedPassword}}
+    <section class="panel highlight" aria-labelledby="generated-password-heading">
+      <div class="panel-head">
+        <h2 id="generated-password-heading">New password for {{.GeneratedUsername}}</h2>
+        <span class="tag">Shown once</span>
+      </div>
+      <p class="hint">Copy this password now. It is not stored and cannot be shown again.</p>
+      <div class="copy-row">
+        <input id="generated-password" type="text" readonly value="{{.GeneratedPassword}}" aria-label="Generated password">
+        <button type="button" id="copy-generated-password" class="primary">Copy password</button>
+      </div>
+      <p class="callout warning">Share it only with the account owner. The old password and other sessions no longer work.</p>
+    </section>
+    {{end}}
+
+    <section class="panel" aria-labelledby="global-stats-heading">
+      <div class="panel-head">
+        <h2 id="global-stats-heading">All-user stats</h2>
+        <span class="meta">All time · 30-day chart</span>
+      </div>
+      <div class="stats-grid">
+        <div class="stat"><span class="stat-value">{{.Stats.TotalWords}}</span><span class="meta">Total words</span></div>
+        <div class="stat"><span class="stat-value">{{.Stats.TotalErrors}}</span><span class="meta">Total mistakes</span></div>
+        <div class="stat"><span class="stat-value">{{.Stats.TotalChecks}}</span><span class="meta">Checks</span></div>
+      </div>
+      {{if .Stats.TopMistakes}}
+      <div class="mistakes-list" aria-label="Most common mistakes">
+        <span class="meta">Most common mistakes</span>
+        {{range .Stats.TopMistakes}}<span class="rule-chip">{{.Rule}} <b>{{.Count}}</b></span>{{end}}
+      </div>
+      {{else}}<p class="hint">No detailed mistake data yet.</p>{{end}}
+      <div class="stats-chart" data-stats="{{.StatsJSON}}" aria-label="Words and mistakes per day"></div>
+      <p class="chart-legend"><span class="legend-words">Words</span> <span class="legend-errors">Mistakes</span> · daily totals (UTC)</p>
+    </section>
+
+    <section class="panel" id="users" aria-labelledby="users-heading">
+      <div class="panel-head">
+        <h2 id="users-heading">Users</h2>
+        <span class="meta">{{len .Users}} account{{if ne (len .Users) 1}}s{{end}}</span>
+      </div>
+      <p class="hint">Only the administrator can manage accounts. New users cannot manage other accounts.</p>
+      <form method="post" action="/dashboard/users/create" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <label>Username
+          <input name="username" type="text" required maxlength="64" pattern="[A-Za-z0-9._-]+" autocomplete="off" placeholder="username">
+        </label>
+        <label>Password
+          <span class="password-wrap">
+            <input name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password">
+            <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
+          </span>
+        </label>
+        <label>Confirm password
+          <span class="password-wrap">
+            <input name="password_confirm" type="password" required minlength="12" maxlength="1024" autocomplete="new-password">
+            <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
+          </span>
+        </label>
+        <button type="submit" class="primary">Add user</button>
+      </form>
+      <div class="table-wrap">
+        <table class="users-table">
+          <thead><tr><th>User</th><th>Email / provider</th><th>Role</th><th>Created</th><th>Last login</th><th>Last access</th><th>Last token use</th><th>Tokens</th><th>Actions</th></tr></thead>
+          <tbody>
+          {{range .Users}}
+            <tr>
+              <td><strong>{{.Username}}</strong>{{if .IsSelf}} <span class="tag">you</span>{{end}}</td>
+              <td>{{if .Email}}{{.Email}} <span class="tag">Google</span>{{else}}<span class="muted">Local</span>{{end}}</td>
+              <td>{{if .Admin}}<span class="tag">admin</span>{{else}}user{{end}}</td>
+              <td>{{.CreatedAt | fmtTimeVal}}</td>
+              <td>{{if .LastLoginAt}}{{.LastLoginAt | fmtTime}}{{else}}Never{{end}}</td>
+              <td>{{if .LastAccessAt}}{{.LastAccessAt | fmtTime}}{{else}}Never{{end}}</td>
+              <td>{{if .LastTokenUsedAt}}{{.LastTokenUsedAt | fmtTime}}{{else}}Never{{end}}</td>
+              <td>{{.ActiveTokenCount}} active / {{.TokenCount}}</td>
+              <td class="user-actions">
+                {{if .CanEdit}}
+                <details class="user-edit">
+                  <summary>Edit</summary>
+                  <form method="post" action="/dashboard/users/update" class="edit-form">
+                    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+                    <input type="hidden" name="old_username" value="{{.Username}}">
+                    <label>Username
+                      <input name="username" type="text" required maxlength="64" pattern="[A-Za-z0-9._-]+" value="{{.Username}}" autocomplete="off">
+                    </label>
+                    <label>New password
+                      <span class="password-wrap">
+                        <input name="new_password" type="password" minlength="12" maxlength="1024" autocomplete="new-password" placeholder="Leave blank to keep">
+                        <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
+                      </span>
+                    </label>
+                    <label>Confirm
+                      <span class="password-wrap">
+                        <input name="new_password_confirm" type="password" minlength="12" maxlength="1024" autocomplete="new-password" placeholder="Repeat new password">
+                        <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
+                      </span>
+                    </label>
+                    <button type="submit" class="secondary">Save</button>
+                  </form>
+                </details>
+                <form method="post" action="/dashboard/users/generate-password" class="inline-action" data-confirm="Generate a new random password for {{.Username}}? Their current password and sessions will be replaced.">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+                  <input type="hidden" name="username" value="{{.Username}}">
+                  <button type="submit" class="secondary small-btn">Generate password</button>
+                </form>
+                {{if .CanDelete}}
+                <form method="post" action="/dashboard/users/delete" class="inline-action" data-confirm="Delete user {{.Username}}? Their device tokens will be revoked.">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+                  <input type="hidden" name="username" value="{{.Username}}">
+                  <button type="submit" class="danger">Delete</button>
+                </form>
+                {{end}}
+                {{else}}<span class="muted">Own password in Danger zone</span>{{end}}
+              </td>
+            </tr>
+          {{end}}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" id="all-tokens" aria-labelledby="all-tokens-heading">
+      <div class="panel-head">
+        <h2 id="all-tokens-heading">All tokens</h2>
+        <span class="meta">{{len .Tokens}} token{{if ne (len .Tokens) 1}}s{{end}}</span>
+      </div>
+      <p class="hint">Read-only view of every device token and its owner.</p>
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th>Owner</th><th>Label</th><th>Status</th><th>Created</th><th>Expires</th><th>Last used</th></tr></thead>
+        <tbody>
+        {{range .Tokens}}
+          <tr>
+            <td><strong>{{.Owner}}</strong></td>
+            <td>{{.Label}}</td>
+            <td><span class="status {{.ActiveClass}}">{{.Status}}</span></td>
+            <td>{{.CreatedAt | fmtTimeVal}}</td>
+            <td>{{.ExpiresAt | fmtTimeVal}}</td>
+            <td>{{if .LastUsedAt}}{{.LastUsedAt | fmtTime}}{{else}}Never{{end}}</td>
+          </tr>
+        {{else}}
+          <tr><td colspan="6" class="muted">No tokens yet.</td></tr>
+        {{end}}
+        </tbody>
+      </table>
+      </div>
+    </section>
+  </main>
+  <script src="/static/app.js?v=3" defer></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{{define "topbar"}}
+<header class="topbar">
+  <a class="brand" href="/">
+    <span class="brand-name">PerfectLingua</span>
+    <span class="brand-sub">Gateway</span>
+  </a>
+  <nav class="topnav" aria-label="Main navigation">
+    <a href="/"{{if eq .Page "editor"}} class="active"{{end}}>Editor</a>
+    <a href="/dashboard"{{if eq .Page "dashboard"}} class="active"{{end}}>Dashboard</a>
+    <a href="/debug"{{if eq .Page "debug"}} class="active"{{end}}>Debug</a>
+    <a href="/danger"{{if eq .Page "danger"}} class="active"{{end}}>Danger zone</a>
+    {{if .IsAdmin}}<a href="/dashboard/admin"{{if eq .Page "admin"}} class="active"{{end}}>Admin</a>{{end}}
+  </nav>
+  <div class="account">
+    <span class="account-name">{{.Username}}</span>
+    <form method="post" action="/logout">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <button type="submit" class="secondary small-btn">Sign out</button>
+    </form>
+  </div>
+</header>
+{{end}}

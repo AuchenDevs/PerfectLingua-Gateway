@@ -1,0 +1,22 @@
+[Unit]
+Description=PerfectLingua authentication gateway (Go)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/PerfectLingua-Gateway
+EnvironmentFile=-/etc/perfectlingua-gateway/gateway.env
+ExecStart=/usr/local/bin/perfectlingua-gateway
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+KillMode=mixed
+NoNewPrivileges=true
+PrivateTmp=true
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=perfectlingua-gateway
+
+[Install]
+WantedBy=multi-user.target

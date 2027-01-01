@@ -1,0 +1,23 @@
+# Build output
+perfectlingua-gateway
+lt-gateway
+*.exe
+
+# Local environment and secrets (never commit real credentials)
+.env
+.env.*
+!.env.example
+
+# Runtime state / local databases
+state.json
+state/
+data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.log
+
+# Editor/OS noise
+.DS_Store
+*.swp

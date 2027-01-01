@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{.CSRF}}">
+  <meta name="user-admin" content="{{if .IsAdmin}}1{{else}}0{{end}}">
+  <title>Debug — PerfectLingua</title>
+  <link rel="stylesheet" href="/static/style.css?v=3">
+</head>
+<body>
+  {{template "topbar" .}}
+  <main class="container">
+    <section class="panel" id="playground" aria-labelledby="playground-heading">
+      <div class="panel-head">
+        <h2 id="playground-heading">Debug · Validation playground</h2>
+      </div>
+      <p class="hint">Text is sent to the local engine for this request and is not stored. Checks add aggregate counts to your stats.</p>
+      <div class="samples" aria-label="Sample sentences">
+        <button type="button" class="secondary sample-btn" data-sample="Recibí un mensage ayer. El niño juegan en el parque.">Spanish</button>
+        <button type="button" class="secondary sample-btn" data-sample="Ten recordes? El nen van anar a casa.">Catalan</button>
+        <button type="button" class="secondary sample-btn" data-sample="This are a colour test. I recieve teh parcel.">English (AU)</button>
+      </div>
+      <label for="pg-language">Language
+        <select id="pg-language">
+          <option value="auto">Auto-detect</option>
+          <option value="es-ES">es-ES — Spanish</option>
+          <option value="ca-ES">ca-ES — Catalan</option>
+          <option value="en-AU">en-AU — English (Australian)</option>
+        </select>
+      </label>
+      <label for="pg-text">Text to check</label>
+      <textarea id="pg-text" rows="10" spellcheck="false" placeholder="Type or paste text, or load a sample…"></textarea>
+      <div class="button-row">
+        <span class="muted small">Auto-check polling · Ctrl/⌘ + Enter for immediate check</span>
+        <span id="pg-status" class="status-line" role="status" aria-live="polite"></span>
+      </div>
+      <div id="pg-results" class="results"></div>
+    </section>
+    <section class="panel" id="poll-settings" aria-labelledby="poll-settings-heading">
+      <div class="panel-head">
+        <h2 id="poll-settings-heading">Debug polling</h2>
+      </div>
+      <p class="hint">Automatic checks for this debug playground run on this interval. {{if .IsAdmin}}Admin: <code>-1</code> disables polling; <code>0</code> means literal 0 ms delay.{{else}}Minimum 200 ms.{{end}}</p>
+      <div class="inline-form">
+        <label>Polling interval (ms)
+          <input id="debug-poll-interval" type="number" min="{{if .IsAdmin}}-1{{else}}200{{end}}" max="10000" step="100" value="1000">
+        </label>
+        <button type="button" id="save-debug-poll" class="primary">Save</button>
+        <span id="debug-poll-status" class="meta" role="status" aria-live="polite"></span>
+      </div>
+    </section>
+  </main>
+  <script src="/static/app.js?v=3" defer></script>
+</body>
+</html>
