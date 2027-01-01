@@ -16,11 +16,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          # Released binaries embed the standard library, so build with its latest fixes.
+          go-version: stable
+          check-latest: true
       - name: Formatting
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...
-      - run: go test -count=1 ./...
+      - run: go test -race -count=1 ./...
+      - name: Known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Container image
+        run: docker build -t perfectlingua-gateway .
       - name: Build gateway binary
         run: CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w" -o perfectlingua-gateway .
       - name: Upload gateway binary

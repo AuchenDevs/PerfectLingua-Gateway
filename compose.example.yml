@@ -1,0 +1,41 @@
+# Gateway and language server on a private network. Copy to compose.yml, create
+# .env from .env.example, and run: docker compose up -d --build
+#
+# The port is published on the host's loopback only. Put an HTTPS proxy in front
+# and tell the gateway which header carries the visitor's address.
+services:
+  engine:
+    build:
+      context: https://github.com/AuchenDevs/PerfectLingua.git
+      dockerfile_inline: |
+        FROM rust:1-bookworm AS build
+        WORKDIR /src
+        COPY . .
+        RUN cargo build --release -p lt-cli
+        FROM debian:bookworm-slim
+        RUN useradd -r engine
+        COPY --from=build /src/target/release/lt-cli /usr/local/bin/lt-cli
+        COPY --from=build /src/data /data
+        USER engine
+        ENV LT_DATA_DIR=/data LT_LANGUAGES=es-ES,ca-ES,en-AU LT_MAX_ENGINES=3
+        CMD ["lt-cli", "serve", "--addr", "0.0.0.0:8081"]
+    restart: unless-stopped
+
+  gateway:
+    build: .
+    env_file: .env
+    environment:
+      GATEWAY_LISTEN_ADDR: 0.0.0.0:8090
+      GATEWAY_ALLOW_NON_LOOPBACK: "true"
+      GATEWAY_UPSTREAM: http://engine:8081
+      GATEWAY_STATE_FILE: /data/state.json
+    ports:
+      - 127.0.0.1:8090:8090
+    volumes:
+      - gateway-data:/data
+    depends_on:
+      - engine
+    restart: unless-stopped
+
+volumes:
+  gateway-data:

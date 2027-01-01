@@ -5,15 +5,30 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=/opt/PerfectLingua-Gateway
+# State lives in /var/lib/perfectlingua-gateway, owned by a user that only exists
+# for this service. When upgrading, stop the service and copy your state.json there.
+DynamicUser=yes
+StateDirectory=perfectlingua-gateway
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/perfectlingua-gateway
 EnvironmentFile=-/etc/perfectlingua-gateway/gateway.env
+Environment=GATEWAY_STATE_FILE=/var/lib/perfectlingua-gateway/state.json
 ExecStart=/usr/local/bin/perfectlingua-gateway
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=20
 KillMode=mixed
+UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=perfectlingua-gateway
