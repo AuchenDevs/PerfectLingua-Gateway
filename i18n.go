@@ -28,7 +28,7 @@ var i18nDict = map[string]i18nText{
 	"Continue with Google":         {"Continua amb Google", "Continuar con Google"},
 	"Gateway":                      {"Corrector", "Corrector"},
 	"Editor":                       {"Editor", "Editor"},
-	"Dashboard":                    {"Tauler", "Panel"},
+	"Dashboard":                    {"Panell", "Panel"},
 	"Debug":                        {"Proves", "Pruebas"},
 	"Main navigation":              {"Navegació principal", "Navegación principal"},
 	"Privacy":                      {"Privadesa", "Privacidad"},
@@ -61,7 +61,7 @@ var i18nDict = map[string]i18nText{
 	"Danger zone":                 {"Seguretat", "Seguridad"},
 
 	// Dashboard
-	"Dashboard — PerfectLingua": {"Tauler — PerfectLingua", "Panel — PerfectLingua"},
+	"Dashboard — PerfectLingua": {"Panell — PerfectLingua", "Panel — PerfectLingua"},
 	"New extension URL":         {"URL nova de l'extensió", "Nueva URL de la extensión"},
 	"This URL is a bearer credential. Keep it out of screenshots, chat and logs.": {"Aquesta URL funciona com una contrasenya d'accés. No la compartis ni la pengis en captures, xats o registres.", "Esta URL funciona como una contraseña de acceso. No la compartas ni la pegues en capturas, chats o registros."},
 	"Your device tokens": {"Tokens dels teus dispositius", "Tokens de tus dispositivos"},
@@ -169,6 +169,13 @@ var i18nDict = map[string]i18nText{
 	"Completing Google sign-in…":             {"Iniciant sessió amb Google…", "Iniciando sesión con Google…"},
 	"Return to sign in":                      {"Torna a l'inici de sessió", "Volver al inicio de sesión"},
 	"Copied":                                 {"Copiat", "Copiado"},
+	"No errors found!":                       {"Cap error!", "¡Sin errores!"},
+	"The text is clean.":                     {"El text és correcte.", "El texto es correcto."},
+	"Copy debug JSON":                        {"Copia el JSON de depuració", "Copiar JSON de depuración"},
+	"Report issue":                           {"Informa d'un problema", "Informar de un problema"},
+	"Only PerfectLingua:":                    {"Només PerfectLingua:", "Solo PerfectLingua:"},
+	"Only LanguageTool:":                     {"Només LanguageTool:", "Solo LanguageTool:"},
+	"Both:":                                  {"Tots dos:", "Ambos:"},
 	"Compare with official LanguageTool 6.8": {"Compara amb el LanguageTool oficial 6.8", "Comparar con el LanguageTool oficial 6.8"},
 	"Text is sent to the local engine for this request and is not stored. Debug checks do not count toward your stats.": {"El text s'envia al motor local per a aquesta sol·licitud i no es desa. Les comprovacions de depuració no compten per a les estadístiques.", "El texto se envía al motor local para esta solicitud y no se guarda. Las comprobaciones de depuración no cuentan para tus estadísticas."},
 	"not configured":                      {"no configurat", "no configurado"},
@@ -389,5 +396,5 @@ func (s *Server) handleI18NJS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	fmt.Fprintf(w, "window.PL_LANG=%q;window.PL_I18N=%s;window.t=function(s){return Object.prototype.hasOwnProperty.call(window.PL_I18N,s)?window.PL_I18N[s]:s;};", lang, raw)
+	fmt.Fprintf(w, "window.PL_LANG=%q;window.PL_I18N=%s;window.t=function(s){return Object.prototype.hasOwnProperty.call(window.PL_I18N,s)?window.PL_I18N[s]:s;};if(window.PL_LANG!=='en'&&document.documentElement){document.documentElement.classList.add('i18n-loading');}", lang, raw)
 }

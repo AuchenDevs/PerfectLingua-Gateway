@@ -43,4 +43,5 @@
 
   window.PL_TRANSLATE_DOM = translateDocument;
   translateDocument();
+  if (document.documentElement) document.documentElement.classList.remove('i18n-loading');
 })();
