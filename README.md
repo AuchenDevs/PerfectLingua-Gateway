@@ -133,3 +133,5 @@ Read [`CONTRIBUTING.md`](CONTRIBUTING.md), use the issue templates, and report v
 LGPL-2.1-or-later — see [`LICENSE`](LICENSE). Upstream Go dependencies retain their own licenses.
 
 Maintained by [@craciu25yt](https://github.com/craciu25yt).
+
+Contributors: [@u0f](https://github.com/u0f) — security hardening, authentication and token fixes, administration improvements, and gateway review (adapted in #7).
