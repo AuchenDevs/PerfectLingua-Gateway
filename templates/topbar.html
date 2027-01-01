@@ -1,22 +1,41 @@
+{{define "head"}}
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css?v=5">
+{{end}}
+{{define "wordmark"}}Perfect<span class="caret" aria-hidden="true"></span>Lingua{{end}}
 {{define "topbar"}}
 <header class="topbar">
-  <a class="brand" href="/">
-    <span class="brand-name">PerfectLingua</span>
-    <span class="brand-sub">Gateway</span>
-  </a>
-  <nav class="topnav" aria-label="Main navigation">
-    <a href="/"{{if eq .Page "editor"}} class="active"{{end}}>Editor</a>
-    <a href="/dashboard"{{if eq .Page "dashboard"}} class="active"{{end}}>Dashboard</a>
-    <a href="/debug"{{if eq .Page "debug"}} class="active"{{end}}>Debug</a>
-    <a href="/danger"{{if eq .Page "danger"}} class="active"{{end}}>Danger zone</a>
-    {{if .IsAdmin}}<a href="/dashboard/admin"{{if eq .Page "admin"}} class="active"{{end}}>Admin</a>{{end}}
+  <a class="wordmark" href="/">{{template "wordmark"}}</a>
+  <nav class="topnav" aria-label="Main">
+    <a href="/"{{if eq .Page "editor"}} aria-current="page"{{end}}>Editor</a>
+    <a href="/dashboard"{{if eq .Page "dashboard"}} aria-current="page"{{end}}>Dashboard</a>
+    <a href="/debug"{{if eq .Page "debug"}} aria-current="page"{{end}}>Debug</a>
+    <a href="/danger"{{if eq .Page "danger"}} aria-current="page"{{end}}>Settings</a>
+    {{if .IsAdmin}}<a href="/dashboard/admin"{{if eq .Page "admin"}} aria-current="page"{{end}}>Admin</a>{{end}}
   </nav>
-  <div class="account">
+  <form method="post" action="/logout" class="account">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <span class="account-name">{{.Username}}</span>
-    <form method="post" action="/logout">
-      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-      <button type="submit" class="secondary small-btn">Sign out</button>
-    </form>
-  </div>
+    <button type="submit" class="quiet">Sign out</button>
+  </form>
 </header>
+{{end}}
+{{define "alerts"}}
+    {{if .Error}}<p class="alert error" role="alert">{{.Error}}</p>{{end}}
+    {{if .Notice}}<p class="alert" role="status">{{.Notice}}</p>{{end}}
+{{end}}
+{{define "toggle"}}<button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false"></button>{{end}}
+{{define "figures"}}
+<dl class="figures">
+  <div><dt>Words checked</dt><dd>{{.TotalWords}}</dd></div>
+  <div><dt>Mistakes found</dt><dd>{{.TotalErrors}}</dd></div>
+  <div><dt>Checks</dt><dd>{{.TotalChecks}}</dd></div>
+</dl>
+{{end}}
+{{define "rules"}}
+<h3>Most common mistakes</h3>
+<ol class="rules">{{range .}}<li><code>{{.Rule}}</code> <span>{{.Count}}</span></li>{{end}}</ol>
 {{end}}

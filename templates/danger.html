@@ -1,66 +1,81 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {{template "head"}}
   <meta name="csrf-token" content="{{.CSRF}}">
-  <title>Danger zone — PerfectLingua</title>
-  <link rel="stylesheet" href="/static/style.css?v=4">
+  <title>Settings, PerfectLingua</title>
 </head>
 <body>
   {{template "topbar" .}}
-  <main class="container">
-    <h1 class="page-title">Danger zone</h1>
-    {{if .Error}}<div class="alert error" role="alert">{{.Error}}</div>{{end}}
-    {{if .Notice}}<div class="alert success" role="status">{{.Notice}}</div>{{end}}
+  <main class="sheet">
+    <h1>Settings</h1>
+    {{template "alerts" .}}
 
-    <section class="panel danger-panel" id="account" aria-labelledby="account-heading">
-      <div class="panel-head">
-        <h2 id="account-heading">Change password</h2>
-        <span class="meta">{{.Username}}</span>
-      </div>
-      <p class="hint">Updates your password and signs out your other sessions. Minimum 12 characters.</p>
-      <form method="post" action="/danger/password" class="inline-form">
+    <section id="account" aria-labelledby="account-heading">
+      <h2 id="account-heading">Change password</h2>
+      <p class="hint">At least 12 characters. Your other sessions are signed out.</p>
+      <form method="post" action="/danger/password" class="stack">
         <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-        <label>Current password
-          <span class="password-wrap">
-            <input name="current_password" type="password" required maxlength="1024" autocomplete="current-password">
-            <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
-          </span>
-        </label>
-        <label>New password
-          <span class="password-wrap">
-            <input name="new_password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password">
-            <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
-          </span>
-        </label>
-        <label>Confirm new password
-          <span class="password-wrap">
-            <input name="new_password_confirm" type="password" required minlength="12" maxlength="1024" autocomplete="new-password">
-            <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
-          </span>
-        </label>
+        <label for="current_password">Current password</label>
+        <span class="password-wrap">
+          <input id="current_password" name="current_password" type="password" required maxlength="1024" autocomplete="current-password">
+          {{template "toggle"}}
+        </span>
+        <label for="new_password">New password</label>
+        <span class="password-wrap">
+          <input id="new_password" name="new_password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password">
+          {{template "toggle"}}
+        </span>
+        <label for="new_password_confirm">Repeat the new password</label>
+        <span class="password-wrap">
+          <input id="new_password_confirm" name="new_password_confirm" type="password" required minlength="12" maxlength="1024" autocomplete="new-password">
+          {{template "toggle"}}
+        </span>
+        <label class="check"><input type="checkbox" name="revoke_tokens" value="1"> Also revoke all my device tokens</label>
         <button type="submit" class="primary">Change password</button>
       </form>
     </section>
 
-    <section class="panel danger-panel" id="stats-settings" aria-labelledby="stats-settings-heading">
-      <div class="panel-head">
-        <h2 id="stats-settings-heading">Statistics privacy</h2>
-        <span class="meta">{{if .BasicStatsOnly}}Basic only{{else}}Detailed{{end}}</span>
-      </div>
-      <p class="hint">Detailed stats store which rule IDs caught mistakes, per day. Basic mode keeps only total words, total errors, checks and daily word/error totals.</p>
-      <form method="post" action="/danger/stats" class="inline-form">
+    {{if or .GoogleEnabled .GoogleEmail}}
+    <section id="google" aria-labelledby="google-heading">
+      <h2 id="google-heading">Google sign-in</h2>
+      {{if .GoogleEmail}}
+      <p>Linked to <strong>{{.GoogleEmail}}</strong>.</p>
+      <form method="post" action="/auth/google/unlink" data-confirm="Unlink {{.GoogleEmail}}? You will sign in with your password only.">
         <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-        <label class="checkbox-row">
-          <input type="checkbox" name="detailed" value="1"{{if not .BasicStatsOnly}} checked{{end}}>
-          Store detailed statistics (mistake rule breakdown)
-        </label>
-        <button type="submit" class="primary">Save stats setting</button>
+        <button type="submit" class="danger">Unlink</button>
       </form>
-      <p class="callout warning">Turning detailed stats off deletes stored mistake rule breakdowns. Total words and total errors remain.</p>
+      {{else}}
+      {{if .LinkReady}}
+      <p>Password confirmed. Choose the account to link in the next few minutes.</p>
+      <a class="button" href="/auth/google/start?link=1">Continue with Google</a>
+      {{else}}
+      <p class="hint">Link a Google account to sign in without your password. Confirm your password first.</p>
+      <form method="post" action="/auth/google/link" class="stack">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <label for="link_password">Current password</label>
+        <span class="password-wrap">
+          <input id="link_password" name="current_password" type="password" required maxlength="1024" autocomplete="current-password">
+          {{template "toggle"}}
+        </span>
+        <button type="submit">Confirm password</button>
+      </form>
+      {{end}}
+      {{end}}
+    </section>
+    {{end}}
+
+    <section id="stats-settings" aria-labelledby="stats-settings-heading">
+      <h2 id="stats-settings-heading">Statistics privacy</h2>
+      <p class="hint">Your text is never stored. Totals of words, mistakes and checks per day always are.</p>
+      <form method="post" action="/danger/stats" class="stack">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <label class="check"><input type="checkbox" name="detailed" value="1"{{if not .BasicStatsOnly}} checked{{end}}> Also store which rules found my mistakes</label>
+        <p class="hint">Turning this off deletes the breakdown stored so far.</p>
+        <button type="submit">Save</button>
+      </form>
     </section>
   </main>
-  <script src="/static/app.js?v=4" defer></script>
+  <script src="/static/app.js?v=5" defer></script>
 </body>
 </html>

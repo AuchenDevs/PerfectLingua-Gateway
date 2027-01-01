@@ -1,41 +1,35 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {{template "head"}}
   <meta name="csrf-token" content="{{.CSRF}}">
-  <title>Set password — PerfectLingua</title>
-  <link rel="stylesheet" href="/static/style.css?v=4">
+  <title>Set a password for PerfectLingua</title>
 </head>
-<body class="login-page">
-  <main class="login-card">
-    <div class="login-brand">
-      <h1>PerfectLingua</h1>
-      <p class="muted">Finish Google sign-up · {{.Username}}</p>
-    </div>
-    {{if .Error}}<div class="alert error" role="alert">{{.Error}}</div>{{end}}
-    <p class="hint">Set a password to finish creating your account. Minimum 12 characters.</p>
+<body class="entry single">
+  <main class="entry-form">
+    <h1 class="wordmark">{{template "wordmark"}}</h1>
+    {{if .Error}}<p class="alert error" role="alert">{{.Error}}</p>{{end}}
+    <p>Your username is <strong>{{.Username}}</strong>. Set a password of at least 12 characters to finish. You can then sign in with it or with Google.</p>
     <form method="post" action="/auth/complete" autocomplete="on">
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-      <label for="new_password">New password
-        <span class="password-wrap">
-          <input id="new_password" name="new_password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password" autofocus>
-          <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
-        </span>
-      </label>
-      <label for="new_password_confirm">Confirm password
-        <span class="password-wrap">
-          <input id="new_password_confirm" name="new_password_confirm" type="password" required minlength="12" maxlength="1024" autocomplete="new-password">
-          <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
-        </span>
-      </label>
-      <button type="submit" class="primary wide">Set password</button>
+      <input type="hidden" name="username" value="{{.Username}}" autocomplete="username">
+      <label for="new_password">New password</label>
+      <span class="password-wrap">
+        <input id="new_password" name="new_password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password" autofocus>
+        {{template "toggle"}}
+      </span>
+      <label for="new_password_confirm">Repeat the password</label>
+      <span class="password-wrap">
+        <input id="new_password_confirm" name="new_password_confirm" type="password" required minlength="12" maxlength="1024" autocomplete="new-password">
+        {{template "toggle"}}
+      </span>
+      <button type="submit" class="primary">Set password</button>
     </form>
-    <form method="post" action="/logout" class="onboarding-logout">
+    <form method="post" action="/logout">
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-      <button type="submit" class="secondary wide">Sign out</button>
+      <button type="submit" class="quiet">Sign out</button>
     </form>
   </main>
-  <script src="/static/app.js?v=4" defer></script>
+  <script src="/static/app.js?v=5" defer></script>
 </body>
 </html>

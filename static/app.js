@@ -7,10 +7,10 @@
     const input = document.getElementById(inputId);
     if (!input) return;
     const value = input.value;
+    if (!button.dataset.label) button.dataset.label = button.textContent;
     const done = () => {
-      const old = button.textContent;
       button.textContent = 'Copied';
-      setTimeout(() => { button.textContent = old; }, 1500);
+      setTimeout(() => { button.textContent = button.dataset.label; }, 1500);
     };
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(value).then(done).catch(() => {
@@ -99,6 +99,11 @@
   let debugLastOk = false;
   let debugPollTimer = 0;
   let debugMatchesKey = '';
+  let debugBlocked = false; // 4xx or too long: wait for a text or language change
+  let debugExpired = false;
+  let debugBackoff = 0;
+  let debugRetryAt = 0;
+  const maxBytes = pgText ? Number(pgText.dataset.maxBytes) || 0 : 0;
 
   document.querySelectorAll('.sample-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -115,13 +120,31 @@
     pgStatus.classList.toggle('error', isError);
   }
 
+  function showExpired() {
+    debugExpired = true;
+    showStatus('Session expired. ', true);
+    if (!pgStatus) return;
+    const a = document.createElement('a');
+    a.href = '/';
+    a.textContent = 'Sign in to keep checking';
+    pgStatus.appendChild(a);
+  }
+
+  // Returns the delay in seconds.
+  function scheduleRetry(retryAfter) {
+    debugBackoff = Math.min(60000, debugBackoff ? debugBackoff * 2 : 2500);
+    const ms = Math.max(debugBackoff, (Number(retryAfter) || 0) * 1000);
+    debugRetryAt = Date.now() + ms;
+    return Math.ceil(ms / 1000);
+  }
+
   function renderMatches(data) {
     if (!pgResults) return;
     pgResults.replaceChildren();
     if (!data.matches || data.matches.length === 0) {
       const empty = document.createElement('p');
       empty.className = 'muted';
-      empty.textContent = 'No matches — no issues found.';
+      empty.textContent = 'No issues found.';
       pgResults.appendChild(empty);
       return;
     }
@@ -133,7 +156,7 @@
       msg.textContent = m.message || '(no message)';
       const meta = document.createElement('div');
       meta.className = 'match-meta';
-      meta.textContent = 'rule=' + (m.rule_id || '?') + ' · offset=' + m.offset + ' · length=' + m.length;
+      meta.textContent = (m.rule_id || '?') + ', offset ' + m.offset + ', length ' + m.length;
       card.appendChild(msg);
       card.appendChild(meta);
       if (m.suggestions && m.suggestions.length > 0) {
@@ -145,7 +168,7 @@
         sug.appendChild(label);
         m.suggestions.slice(0, 12).forEach((s) => {
           const chip = document.createElement('span');
-          chip.textContent = s;
+          chip.textContent = s === '' ? 'Remove' : s;
           sug.appendChild(chip);
         });
         card.appendChild(sug);
@@ -166,6 +189,12 @@
       debugMatchesKey = '';
       return;
     }
+    const bytes = maxBytes ? new TextEncoder().encode(text).length : 0;
+    if (bytes > maxBytes) {
+      debugBlocked = true;
+      showStatus('Too long to check: ' + bytes.toLocaleString('en-US') + ' of ' + maxBytes.toLocaleString('en-US') + ' bytes.', true);
+      return;
+    }
     debugChecking = true;
     if (pgCheck) pgCheck.disabled = true;
     try {
@@ -177,12 +206,25 @@
       });
       let data = null;
       try { data = await resp.json(); } catch (e) {}
-      if (!resp.ok) {
-        debugLastOk = false;
-        const detail = data && data.error ? data.error : ('HTTP ' + resp.status);
-        showStatus('Request failed: ' + detail, true);
+      if (resp.status === 401 || resp.status === 403 || resp.redirected || (!data && resp.status < 429)) {
+        showExpired();
         return;
       }
+      if (resp.status === 429 || resp.status >= 500 || !data) {
+        debugLastOk = false;
+        const secs = scheduleRetry(resp.headers.get('Retry-After'));
+        showStatus('Request failed: ' + (data && data.error ? data.error : 'HTTP ' + resp.status) + '. Retrying in ' + secs + ' s.', true);
+        return;
+      }
+      if (!resp.ok) {
+        debugLastOk = false;
+        if (pgText.value === text && pgLang.value === language) debugBlocked = true;
+        showStatus('Request failed: ' + (data.error || 'HTTP ' + resp.status), true);
+        return;
+      }
+      debugExpired = false;
+      debugBackoff = 0;
+      debugRetryAt = 0;
       if (pgText.value !== text || pgLang.value !== language) {
         debugLastOk = false;
         return;
@@ -195,10 +237,11 @@
         debugMatchesKey = key;
         renderMatches(data);
       }
-      showStatus('HTTP ' + data.status + ' · ' + elapsed + ' ms · language ' + (data.language || '?') + ' · ' + (data.matches ? data.matches.length : 0) + ' match(es)', false);
+      const found = data.matches ? data.matches.length : 0;
+      showStatus('HTTP ' + data.status + ' in ' + elapsed + ' ms, ' + (data.language || 'unknown language') + ', ' + found + (found === 1 ? ' issue' : ' issues'), false);
     } catch (e) {
       debugLastOk = false;
-      showStatus('Request failed: network or gateway error.', true);
+      showStatus("Can't reach the gateway. Retrying in " + scheduleRetry() + ' s.', true);
     } finally {
       debugChecking = false;
       if (pgCheck) pgCheck.disabled = false;
@@ -219,6 +262,7 @@
     pgText.addEventListener('input', () => {
       debugLastChecked = null;
       debugLastOk = false;
+      debugBlocked = false;
       if (!pgText.value.trim()) {
         if (pgResults) pgResults.replaceChildren();
         showStatus('', false);
@@ -230,6 +274,7 @@
     pgLang.addEventListener('change', () => {
       debugLastChecked = null;
       debugLastOk = false;
+      debugBlocked = false;
     });
   }
 
@@ -245,61 +290,46 @@
       try { data = JSON.parse(host.dataset.stats || '{}'); } catch (e) { data = {}; }
       const days = Array.isArray(data.days) ? data.days : [];
       host.replaceChildren();
-      const W = 720, H = 190, left = 34, right = 10, top = 12, bottom = 34;
-      const plotW = W - left - right, plotH = H - top - bottom;
-      const maxWords = Math.max(1, ...days.map(d => d.words || 0));
-      const maxErrors = Math.max(1, ...days.map(d => d.errors || 0));
-      const svg = chartEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Daily words and mistakes chart' });
-      svg.setAttribute('class', 'chart-svg');
-      // horizontal grid + word scale labels
-      for (let i = 0; i <= 3; i++) {
-        const y = top + (plotH * i) / 3;
-        svg.appendChild(chartEl('line', { x1: left, y1: y, x2: W - right, y2: y, stroke: '#3a2c35', 'stroke-width': 1 }));
-        const label = chartEl('text', { x: left - 5, y: y + 3, 'text-anchor': 'end', fill: '#a88b96', 'font-size': 9 });
-        label.textContent = String(Math.round(maxWords * (1 - i / 3)));
-        svg.appendChild(label);
-      }
-      const n = Math.max(1, days.length);
-      const step = plotW / n;
-      const barW = Math.max(2, step * 0.58);
-      const errorPoints = [];
-      days.forEach((d, i) => {
-        const cx = left + step * (i + 0.5);
-        const words = d.words || 0;
-        const errors = d.errors || 0;
-        const h = (words / maxWords) * plotH;
-        const bar = chartEl('rect', {
-          x: cx - barW / 2, y: top + plotH - h, width: barW, height: Math.max(0, h),
-          rx: 1.5, fill: '#f3a3b8', opacity: words > 0 ? 0.86 : 0.18
-        });
-        svg.appendChild(chartEl('title', {})).textContent = d.date + ': ' + words + ' words, ' + errors + ' mistakes';
-        const titleNode = svg.lastChild;
-        bar.appendChild(titleNode);
-        svg.appendChild(bar);
-        const ey = top + plotH - (errors / maxErrors) * plotH;
-        errorPoints.push([cx, ey]);
-        if (errors > 0) {
-          svg.appendChild(chartEl('circle', { cx, cy: ey, r: 2.2, fill: '#eb6f92' }));
-        }
-        if (i === 0 || i === n - 1 || i === Math.floor((n - 1) / 2)) {
-          const lab = chartEl('text', { x: cx, y: H - 12, 'text-anchor': 'middle', fill: '#a88b96', 'font-size': 9 });
-          lab.textContent = String(d.date || '').slice(5);
-          svg.appendChild(lab);
-        }
-      });
-      if (errorPoints.length > 1) {
-        const path = errorPoints.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
-        svg.appendChild(chartEl('path', { d: path, fill: 'none', stroke: '#eb6f92', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }));
-      }
-      host.appendChild(svg);
-      if (!data.totalWords && !data.totalErrors && !data.totalChecks) {
+      if (!days.some(d => d.words || d.errors)) {
         const empty = document.createElement('p');
-        empty.className = 'chart-empty muted';
-        empty.textContent = 'No checks recorded yet. Stats appear after you check text.';
+        empty.className = 'chart-empty';
+        empty.textContent = 'No checks recorded yet.';
         host.appendChild(empty);
+        return;
       }
+      // Two rows of bars sharing the days: each has its own scale, so neither
+      // can be read against the other's axis.
+      const W = 720, left = 44, rowH = 84, gap = 34, top = 20;
+      const H = top + 2 * rowH + gap + 22;
+      const svg = chartEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', class: 'chart-svg', 'aria-label': 'Words and mistakes per day, last ' + days.length + ' days' });
+      const text = (x, y, anchor, value) => {
+        svg.appendChild(chartEl('text', { x, y, 'text-anchor': anchor, class: 'chart-label' })).textContent = value;
+      };
+      const step = (W - left) / days.length;
+      [['words', 'Words per day', 'chart-bar'], ['errors', 'Mistakes per day', 'chart-bar chart-errors']].forEach(([key, title, cls], row) => {
+        const base = top + row * (rowH + gap) + rowH;
+        const max = Math.max(1, ...days.map(d => d[key] || 0));
+        text(left, base - rowH - 7, 'start', title);
+        [[base, 0], [base - rowH, max]].forEach(([y, value]) => {
+          svg.appendChild(chartEl('line', { x1: left, y1: y, x2: W, y2: y, class: 'chart-grid' }));
+          text(left - 7, y + 4, 'end', value.toLocaleString('en-US'));
+        });
+        days.forEach((d, i) => {
+          const h = ((d[key] || 0) / max) * rowH;
+          if (h) svg.appendChild(chartEl('rect', { x: left + step * (i + 0.15), y: base - h, width: step * 0.7, height: h, class: cls }));
+        });
+      });
+      days.forEach((d, i) => {
+        const hit = chartEl('rect', { x: left + step * i, y: top, width: step, height: 2 * rowH + gap, class: 'chart-hit' });
+        hit.appendChild(chartEl('title', {})).textContent = d.date + ': ' + (d.words || 0) + ' words, ' + (d.errors || 0) + ' mistakes';
+        svg.appendChild(hit);
+      });
+      const middle = Math.floor((days.length - 1) / 2);
+      [[0, 'start', left], [middle, 'middle', left + step * (middle + 0.5)], [days.length - 1, 'end', W]].forEach(([i, anchor, x]) => text(x, H - 4, anchor, String(days[i].date || '').slice(5)));
+      host.appendChild(svg);
     });
   }
+
   function setupDebugPolling() {
     const input = document.getElementById('debug-poll-interval');
     const save = document.getElementById('save-debug-poll');
@@ -353,7 +383,8 @@
         debugPollTimer = setTimeout(pollLoop, ms === 0 ? 50 : Math.min(ms, 1000));
         return;
       }
-      const due = pgText.value.trim() && (!debugLastOk || pgText.value !== debugLastChecked);
+      const due = !debugExpired && !debugBlocked && Date.now() >= debugRetryAt &&
+        pgText.value.trim() && (!debugLastOk || pgText.value !== debugLastChecked);
       if (due) {
         runCheck().finally(() => {
           debugPollTimer = setTimeout(pollLoop, ms === 0 ? 0 : ms);
@@ -364,6 +395,12 @@
     };
     debugPollTimer = setTimeout(pollLoop, 150);
   }
+  // The editor keeps unsaved text in this tab. Signing out from any page drops it.
+  document.querySelectorAll('form[action="/logout"]').forEach((form) => form.addEventListener('submit', () => {
+    try {
+      Object.keys(window.sessionStorage).filter(k => k.startsWith('plDraft:')).forEach(k => window.sessionStorage.removeItem(k));
+    } catch (e) {}
+  }));
   setupDebugPolling();
   renderCharts();
 })();

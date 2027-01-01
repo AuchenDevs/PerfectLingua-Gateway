@@ -1,73 +1,81 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {{template "head"}}
   <meta name="csrf-token" content="{{.CSRF}}">
-  <title>Editor — PerfectLingua</title>
-  <link rel="stylesheet" href="/static/style.css?v=4">
+  <meta name="user-name" content="{{.Username}}">
+  <title>Editor, PerfectLingua</title>
 </head>
-<body>
+<body class="workspace">
   {{template "topbar" .}}
-  <main class="container editor-container">
-    {{if .Flash}}<div class="alert success" role="status">{{.Flash}}</div>{{end}}
-    <section class="panel editor-panel" aria-label="Text editor">
-      <div class="editor-toolbar">
-        <div class="tool-group" role="toolbar" aria-label="Markdown formatting">
-          <button type="button" class="tool" data-md="bold" title="Bold (Ctrl+B)"><b>B</b></button>
-          <button type="button" class="tool" data-md="italic" title="Italic (Ctrl+I)"><i>I</i></button>
-          <button type="button" class="tool" data-md="strike" title="Strikethrough (Ctrl+Shift+X)"><s>S</s></button>
-          <button type="button" class="tool" data-md="code" title="Inline code (Ctrl+E)">&lt;/&gt;</button>
-          <button type="button" class="tool" data-md="link" title="Link (Ctrl+L)">Link</button>
-          <button type="button" class="tool" data-md="heading" title="Heading">H</button>
-          <button type="button" class="tool" data-md="quote" title="Quote">Quote</button>
-          <button type="button" class="tool" data-md="ul" title="Bulleted list">List</button>
-          <button type="button" class="tool" data-md="ol" title="Numbered list">1.</button>
-        </div>
-        <div class="editor-actions">
-          <span id="editor-detected" class="detected-lang" aria-live="polite" hidden></span>
-          <select id="editor-language" aria-label="Language">
-            <option value="auto" id="editor-auto-option">Auto-detect</option>
-            <option value="es-ES">es-ES — Spanish</option>
-            <option value="ca-ES">ca-ES — Catalan</option>
-            <option value="en-AU">en-AU — English (Australian)</option>
-          </select>
-        </div>
+  <main class="editor">
+    {{if .Flash}}<p class="alert" role="status">{{.Flash}}</p>{{end}}
+    <div class="editor-toolbar">
+      <div class="tool-group" role="toolbar" aria-label="Markdown formatting">
+        <button type="button" class="tool" data-md="bold" title="Bold (Ctrl+B)" aria-label="Bold"><b>B</b></button>
+        <button type="button" class="tool" data-md="italic" title="Italic (Ctrl+I)" aria-label="Italic"><i>I</i></button>
+        <button type="button" class="tool" data-md="strike" title="Strikethrough (Ctrl+Shift+X)" aria-label="Strikethrough"><s>S</s></button>
+        <button type="button" class="tool" data-md="code" title="Inline code (Ctrl+E)">Code</button>
+        <button type="button" class="tool" data-md="link" title="Link (Ctrl+L)">Link</button>
+        <button type="button" class="tool" data-md="heading" title="Heading">Heading</button>
+        <button type="button" class="tool" data-md="quote" title="Quote">Quote</button>
+        <button type="button" class="tool" data-md="ul" title="Bulleted list">List</button>
+        <button type="button" class="tool" data-md="ol" title="Numbered list">Numbers</button>
       </div>
-      <div class="editor-meta">
-        <span id="editor-word-count">0 words</span>
-        <span id="editor-char-count">0 characters</span>
-        <span class="editor-shortcuts">Ctrl+D duplicate · Ctrl+Shift+K delete · Alt+↑/↓ move</span>
+      <div class="editor-actions">
+        <span id="editor-detected" class="visually-hidden" aria-live="polite" hidden></span>
+        <select id="editor-language" aria-label="Language">
+          <option value="auto" id="editor-auto-option">Auto-detect</option>
+          <option value="es-ES">Spanish</option>
+          <option value="ca-ES">Catalan</option>
+          <option value="en-AU">English (Australia)</option>
+        </select>
       </div>
-      <div class="editor-grid" id="editor-grid">
-        <div class="editor-input-wrap">
-          <div id="editor-highlights" class="editor-highlights" aria-hidden="true"><div id="editor-highlights-inner" class="editor-highlights-inner"></div></div>
-          <textarea id="editor-text" spellcheck="false" placeholder="Write or paste text. Markdown preview and checks update automatically…"></textarea>
+    </div>
+    <div class="editor-grid" id="editor-grid">
+      <div class="editor-input-wrap">
+        <div id="editor-highlights" class="editor-highlights" aria-hidden="true"><div id="editor-highlights-inner" class="editor-highlights-inner"></div></div>
+        <textarea id="editor-text" aria-label="Text to proofread" spellcheck="false" data-max-bytes="{{.MaxTextBytes}}" placeholder="Write or paste your text here." autofocus></textarea>
+      </div>
+      <div class="editor-splitter" id="editor-splitter" role="separator" aria-orientation="vertical" aria-label="Resize text and side panel" tabindex="0"></div>
+      <section class="side" aria-label="Issues and preview">
+        <div class="side-head">
+          <div class="tabs" role="tablist" aria-label="Side panel">
+            <button type="button" role="tab" id="tab-issues" aria-controls="pane-issues" aria-selected="true">Issues <span id="issue-count"></span></button>
+            <button type="button" role="tab" id="tab-preview" aria-controls="pane-preview" aria-selected="false" tabindex="-1">Preview</button>
+          </div>
+          <span id="editor-status" class="status-line" role="status" aria-live="polite"></span>
         </div>
-        <div class="editor-splitter" id="editor-splitter" role="separator" aria-orientation="vertical" aria-label="Resize editor and preview" tabindex="0"></div>
-        <div class="preview-pane">
-          <div class="preview-label">Preview</div>
-          <article id="editor-preview" class="markdown"></article>
-        </div>
+        <div id="pane-issues" role="tabpanel" aria-labelledby="tab-issues"><div id="editor-results" class="results"><p>Corrections appear here as you write.</p></div></div>
+        <div id="pane-preview" role="tabpanel" aria-labelledby="tab-preview" hidden><article id="editor-preview" class="markdown"></article></div>
+      </section>
+    </div>
+    <footer class="editor-meta">
+      <span id="editor-word-count">0 words</span>
+      <span id="editor-char-count">0 characters</span>
+      <span id="editor-limit" hidden></span>
+      <details class="shortcuts">
+        <summary>Keyboard shortcuts</summary>
+        <dl>
+          <div><dt><kbd>Ctrl</kbd> <kbd>Enter</kbd></dt><dd>Check now</dd></div>
+          <div><dt><kbd>Alt</kbd> <kbd>Enter</kbd></dt><dd>Suggestions for the word at the cursor</dd></div>
+          <div><dt><kbd>Ctrl</kbd> <kbd>D</kbd></dt><dd>Duplicate line</dd></div>
+          <div><dt><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>K</kbd></dt><dd>Delete line</dd></div>
+          <div><dt><kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move line</dd></div>
+          <div><dt><kbd>Esc</kbd> <kbd>Tab</kbd></dt><dd>Leave the text field</dd></div>
+        </dl>
+      </details>
+    </footer>
+    <div id="suggestion-popover" class="suggestion-popover" role="dialog" aria-label="Suggestion" hidden>
+      <div class="popover-head">
+        <span id="popover-severity" class="match-kind">grammar</span>
+        <button type="button" id="popover-close" class="quiet" aria-label="Close">Close</button>
       </div>
-      <div id="suggestion-popover" class="suggestion-popover" role="dialog" aria-label="Suggestion" hidden>
-        <div class="popover-head">
-          <span id="popover-severity" class="sev-label">grammar</span>
-          <button type="button" id="popover-close" class="popover-close" aria-label="Close">×</button>
-        </div>
-        <p id="popover-title" class="popover-title" hidden></p>
-        <p id="popover-message" class="popover-message"></p>
-        <div id="popover-suggestions" class="popover-suggestions"></div>
-      </div>
-    </section>
-    <section class="panel" aria-labelledby="editor-results-heading">
-      <div class="panel-head">
-        <h2 id="editor-results-heading">Issues</h2>
-        <span id="editor-status" class="meta" role="status" aria-live="polite"></span>
-      </div>
-      <div id="editor-results" class="results"></div>
-    </section>
+      <p id="popover-title" class="popover-title" hidden></p>
+      <p id="popover-message" class="popover-message"></p>
+      <div id="popover-suggestions" class="popover-suggestions"></div>
+    </div>
   </main>
-  <script src="/static/editor.js?v=3" defer></script>
+  <script src="/static/editor.js?v=5" defer></script>
 </body>
 </html>

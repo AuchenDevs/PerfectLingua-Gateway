@@ -1,126 +1,98 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {{template "head"}}
   <meta name="csrf-token" content="{{.CSRF}}">
-  <title>Dashboard — PerfectLingua</title>
-  <link rel="stylesheet" href="/static/style.css?v=4">
+  <title>Dashboard, PerfectLingua</title>
 </head>
 <body>
   {{template "topbar" .}}
-  <main class="container">
-    {{if .Error}}<div class="alert error" role="alert">{{.Error}}</div>{{end}}
-    {{if .Notice}}<div class="alert success" role="status">{{.Notice}}</div>{{end}}
+  <main class="sheet">
+    <h1>Dashboard</h1>
+    {{template "alerts" .}}
 
     {{if .NewTokenURL}}
-    <section class="panel highlight" aria-labelledby="new-token-heading">
-      <div class="panel-head">
-        <h2 id="new-token-heading">New extension URL</h2>
-        <span class="tag">Shown once</span>
-      </div>
-      <p class="hint">For “{{.NewTokenLabel}}”. Copy it now; it cannot be recovered later.</p>
+    <section class="once" aria-labelledby="new-token-heading">
+      <h2 id="new-token-heading">Extension URL for {{.NewTokenLabel}}</h2>
+      <p>Copy it now. It is shown once and cannot be recovered.</p>
       <div class="copy-row">
         <input id="new-token-url" type="text" readonly value="{{.NewTokenURL}}" aria-label="New extension URL">
         <button type="button" id="copy-new-token" class="primary">Copy URL</button>
       </div>
-      <p class="callout warning">This URL is a bearer credential. Keep it out of screenshots, chat and logs.</p>
     </section>
     {{end}}
 
-    <section class="panel" id="tokens" aria-labelledby="tokens-heading">
-      <div class="panel-head">
-        <h2 id="tokens-heading">Your device tokens</h2>
-        <span class="meta">{{len .Tokens}} token{{if ne (len .Tokens) 1}}s{{end}}</span>
-      </div>
-      <p class="hint">Tokens are private to your account. One URL per browser or device; revoking takes effect immediately.</p>
+    <section id="tokens" aria-labelledby="tokens-heading">
+      <h2 id="tokens-heading">Your device tokens</h2>
+      <p class="hint">Create one for each browser or device, so you can revoke a lost one without touching the rest.</p>
       <form method="post" action="/dashboard/tokens/create" class="inline-form">
         <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-        <label>Label
-          <input name="label" type="text" required maxlength="80" placeholder="Desktop Chrome">
+        <label>Device
+          <input name="label" type="text" required maxlength="80" placeholder="Chrome on the laptop">
         </label>
-        <label>Expiry (days)
+        <label class="short">Valid for (days)
           <input name="expiry_days" type="number" min="1" max="3650" value="{{.DefaultExpiryDays}}" required>
         </label>
         <button type="submit" class="primary">Create token</button>
       </form>
+      {{if .Tokens}}
       <div class="table-wrap">
       <table>
-        <thead><tr><th>Label</th><th>Status</th><th>Created</th><th>Expires</th><th>Last used</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Device</th><th>Status</th><th>Created</th><th>Expires</th><th>Last used</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
         <tbody>
         {{range .Tokens}}
-          <tr>
-            <td><strong>{{.Label}}</strong></td>
-            <td><span class="status {{.ActiveClass}}">{{.Status}}</span></td>
+          <tr class="{{.ActiveClass}}">
+            <th scope="row">{{.Label}}</th>
+            <td>{{.Status}}</td>
             <td>{{.CreatedAt | fmtTimeVal}}</td>
             <td>{{.ExpiresAt | fmtTimeVal}}</td>
-            <td>{{if .LastUsedAt}}{{.LastUsedAt | fmtTime}}{{else}}Never{{end}}</td>
+            <td>{{.LastUsedAt | fmtTime}}</td>
             <td class="actions">
               {{if .CanReplace}}
-              <form method="post" action="/dashboard/tokens/revoke" class="revoke-form" data-confirm="Revoke this token? This takes effect immediately.">
+              <details>
+                <summary>Replace</summary>
+                <form method="post" action="/dashboard/tokens/replace" class="inline-form">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+                  <input type="hidden" name="id" value="{{.ID}}">
+                  <label class="short">Valid for (days)
+                    <input name="expiry_days" type="number" min="1" max="3650" value="{{$.DefaultExpiryDays}}">
+                  </label>
+                  <button type="submit">Replace token</button>
+                </form>
+              </details>
+              <form method="post" action="/dashboard/tokens/revoke" data-confirm="Revoke the token for {{.Label}}? That device stops working immediately.">
                 <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
                 <input type="hidden" name="id" value="{{.ID}}">
                 <button type="submit" class="danger">Revoke</button>
               </form>
-              <form method="post" action="/dashboard/tokens/replace" class="replace-form">
-                <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
-                <input type="hidden" name="id" value="{{.ID}}">
-                <input name="expiry_days" type="number" min="1" max="3650" value="{{$.DefaultExpiryDays}}" aria-label="Replacement expiry days">
-                <button type="submit" class="secondary">Replace</button>
-              </form>
-              {{else}}<span class="muted">—</span>{{end}}
+              {{end}}
             </td>
           </tr>
-        {{else}}
-          <tr><td colspan="6" class="muted">No device tokens yet. Create one above.</td></tr>
         {{end}}
         </tbody>
       </table>
       </div>
+      {{else}}<p class="empty">No device tokens yet. Create one to connect the browser extension.</p>{{end}}
     </section>
 
-    <section class="panel" id="connect" aria-labelledby="connect-heading">
-      <div class="panel-head">
-        <h2 id="connect-heading">Extension setup</h2>
-      </div>
-      <p class="hint">Use the official LanguageTool extension unchanged and point its custom server URL at one of your device tokens.</p>
-      <div class="copy-row">
-        <input id="extension-url" type="text" readonly value="{{if .NewTokenURL}}{{.NewTokenURL}}{{else}}{{.PublicOrigin}}/api/&lt;token&gt;/v2{{end}}" aria-label="Extension server URL">
-        <button type="button" id="copy-extension-url" class="primary">Copy URL</button>
-      </div>
+    <section id="connect" aria-labelledby="connect-heading">
+      <h2 id="connect-heading">Extension setup</h2>
       <ol class="steps">
-        <li>Open LanguageTool extension settings → Advanced / Custom server.</li>
-        <li>Paste the full URL ending in <code>/api/&lt;token&gt;/v2</code> and allow remote checks if prompted.</li>
-        <li>Add English (Australian) and Catalan (ca-ES) variants where available.</li>
-        <li>Use a separate token for each browser or device; replace or revoke lost tokens above.</li>
+        <li>Create a token above and copy its URL. It looks like <code>{{.PublicOrigin}}/api/…/v2</code>.</li>
+        <li>In the LanguageTool browser extension, open the settings and find the option to use your own server.</li>
+        <li>Paste the URL there.</li>
       </ol>
-      <p class="callout warning">The extension URL is a secret. Anyone with it can use the token until it expires or is revoked.</p>
+      <p class="hint">Treat the URL like a password. Whoever has it can use your server until the token expires or you revoke it.</p>
     </section>
 
-    <section class="panel" id="stats" aria-labelledby="stats-heading">
-      <div class="panel-head">
-        <h2 id="stats-heading">Your stats</h2>
-        <span class="meta">All time · 30-day chart</span>
-      </div>
-      <div class="stats-grid">
-        <div class="stat"><span class="stat-value">{{.Stats.TotalWords}}</span><span class="meta">Total words</span></div>
-        <div class="stat"><span class="stat-value">{{.Stats.TotalErrors}}</span><span class="meta">Total mistakes</span></div>
-        <div class="stat"><span class="stat-value">{{.Stats.TotalChecks}}</span><span class="meta">Checks</span></div>
-      </div>
-      {{if .Stats.Detailed}}
-        {{if .Stats.TopMistakes}}
-        <div class="mistakes-list" aria-label="Most common mistakes">
-          <span class="meta">Most common mistakes</span>
-          {{range .Stats.TopMistakes}}<span class="rule-chip">{{.Rule}} <b>{{.Count}}</b></span>{{end}}
-        </div>
-        {{else}}<p class="hint">No mistakes recorded yet.</p>{{end}}
-      {{else}}
-        <p class="hint">Detailed stats are off. Only total words, checks and errors are stored.</p>
-      {{end}}
-      <div class="stats-chart" data-stats="{{.StatsJSON}}" aria-label="Words and mistakes per day"></div>
-      <p class="chart-legend"><span class="legend-words">Words</span> <span class="legend-errors">Mistakes</span> · daily totals (UTC)</p>
+    <section id="stats" aria-labelledby="stats-heading">
+      <h2 id="stats-heading">Your stats</h2>
+      {{template "figures" .Stats}}
+      <div class="stats-chart" data-stats="{{.StatsJSON}}"></div>
+      {{if .Stats.TopMistakes}}{{template "rules" .Stats.TopMistakes}}{{end}}
+      {{if not .Stats.Detailed}}<p class="hint">The breakdown by rule is off. You can turn it on in <a href="/danger#stats-settings">Settings</a>.</p>{{end}}
     </section>
   </main>
-  <script src="/static/app.js?v=4" defer></script>
+  <script src="/static/app.js?v=5" defer></script>
 </body>
 </html>

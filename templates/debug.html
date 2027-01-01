@@ -1,56 +1,54 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {{template "head"}}
   <meta name="csrf-token" content="{{.CSRF}}">
   <meta name="user-admin" content="{{if .IsAdmin}}1{{else}}0{{end}}">
-  <title>Debug — PerfectLingua</title>
-  <link rel="stylesheet" href="/static/style.css?v=4">
+  <title>Debug, PerfectLingua</title>
 </head>
 <body>
   {{template "topbar" .}}
-  <main class="container">
-    <section class="panel" id="playground" aria-labelledby="playground-heading">
-      <div class="panel-head">
-        <h2 id="playground-heading">Debug · Validation playground</h2>
+  <main class="sheet">
+    <h1>Validation playground</h1>
+    <p class="hint">See what the engine returns for a text: rule IDs, offsets and timing. The text is not stored, but checks count in your stats.</p>
+
+    <section id="playground" aria-label="Playground">
+      <div class="inline-form">
+        <label>Language
+          <select id="pg-language">
+            <option value="auto">Auto-detect</option>
+            <option value="es-ES">Spanish (es-ES)</option>
+            <option value="ca-ES">Catalan (ca-ES)</option>
+            <option value="en-AU">English (en-AU)</option>
+          </select>
+        </label>
+        <div class="samples" role="group" aria-label="Load a sample">
+          <button type="button" class="sample-btn" data-sample="Recibí un mensage ayer. El niño juegan en el parque.">Spanish sample</button>
+          <button type="button" class="sample-btn" data-sample="Ten recordes? El nen van anar a casa.">Catalan sample</button>
+          <button type="button" class="sample-btn" data-sample="This are a colour test. I recieve teh parcel.">English sample</button>
+        </div>
       </div>
-      <p class="hint">Text is sent to the local engine for this request and is not stored. Checks add aggregate counts to your stats.</p>
-      <div class="samples" aria-label="Sample sentences">
-        <button type="button" class="secondary sample-btn" data-sample="Recibí un mensage ayer. El niño juegan en el parque.">Spanish</button>
-        <button type="button" class="secondary sample-btn" data-sample="Ten recordes? El nen van anar a casa.">Catalan</button>
-        <button type="button" class="secondary sample-btn" data-sample="This are a colour test. I recieve teh parcel.">English (AU)</button>
-      </div>
-      <label for="pg-language">Language
-        <select id="pg-language">
-          <option value="auto">Auto-detect</option>
-          <option value="es-ES">es-ES — Spanish</option>
-          <option value="ca-ES">ca-ES — Catalan</option>
-          <option value="en-AU">en-AU — English (Australian)</option>
-        </select>
-      </label>
       <label for="pg-text">Text to check</label>
-      <textarea id="pg-text" rows="10" spellcheck="false" placeholder="Type or paste text, or load a sample…"></textarea>
+      <textarea id="pg-text" rows="8" spellcheck="false" data-max-bytes="{{.MaxTextBytes}}"></textarea>
       <div class="button-row">
-        <span class="muted small">Auto-check polling · Ctrl/⌘ + Enter for immediate check</span>
+        <button type="button" id="pg-check" class="primary">Check</button>
         <span id="pg-status" class="status-line" role="status" aria-live="polite"></span>
       </div>
       <div id="pg-results" class="results"></div>
     </section>
-    <section class="panel" id="poll-settings" aria-labelledby="poll-settings-heading">
-      <div class="panel-head">
-        <h2 id="poll-settings-heading">Debug polling</h2>
-      </div>
-      <p class="hint">Automatic checks for this debug playground run on this interval. {{if .IsAdmin}}Admin: <code>-1</code> disables polling; <code>0</code> means literal 0 ms delay.{{else}}Minimum 200 ms.{{end}}</p>
+
+    <section id="poll-settings" aria-labelledby="poll-settings-heading">
+      <h2 id="poll-settings-heading">Automatic checks</h2>
+      <p class="hint">{{if .IsAdmin}}<code>-1</code> turns them off and <code>0</code> leaves no pause between checks.{{else}}The minimum is 200 ms.{{end}} This only affects this page, in this browser.</p>
       <div class="inline-form">
-        <label>Polling interval (ms)
-          <input id="debug-poll-interval" type="number" min="{{if .IsAdmin}}-1{{else}}200{{end}}" max="10000" step="100" value="1000">
+        <label class="short">Interval (ms)
+          <input id="debug-poll-interval" type="number" min="{{if .IsAdmin}}-1{{else}}200{{end}}" max="10000" value="1000">
         </label>
-        <button type="button" id="save-debug-poll" class="primary">Save</button>
-        <span id="debug-poll-status" class="meta" role="status" aria-live="polite"></span>
+        <button type="button" id="save-debug-poll">Save</button>
+        <span id="debug-poll-status" class="status-line" role="status" aria-live="polite"></span>
       </div>
     </section>
   </main>
-  <script src="/static/app.js?v=4" defer></script>
+  <script src="/static/app.js?v=5" defer></script>
 </body>
 </html>

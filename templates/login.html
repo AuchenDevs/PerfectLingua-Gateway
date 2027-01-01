@@ -1,18 +1,13 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PerfectLingua — Sign in</title>
-  <link rel="stylesheet" href="/static/style.css?v=4">
+  {{template "head"}}
+  <title>Sign in to PerfectLingua</title>
 </head>
-<body class="login-page">
-  <main class="login-card">
-    <div class="login-brand">
-      <h1>PerfectLingua</h1>
-      <p class="muted">Private proofreading gateway</p>
-    </div>
-    {{if .Error}}<div class="alert error" role="alert">{{.Error}}</div>{{end}}
+<body class="entry">
+  <main class="entry-form">
+    <h1 class="wordmark">{{template "wordmark"}}</h1>
+    {{if .Error}}<p class="alert error" role="alert">{{.Error}}</p>{{end}}
     <form method="post" action="/login" autocomplete="on">
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
       <label for="username">Username</label>
@@ -20,13 +15,12 @@
       <label for="password">Password</label>
       <span class="password-wrap">
         <input id="password" name="password" type="password" required autocomplete="current-password">
-        <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">Show</button>
+        {{template "toggle"}}
       </span>
-      <button type="submit" class="primary wide">Sign in</button>
+      <button type="submit" class="primary">Sign in</button>
     </form>
     {{if .GoogleEnabled}}
-    <div class="login-divider"><span>or</span></div>
-    <a class="google-btn wide" href="/auth/google/start">
+    <a class="button google-btn" href="/auth/google/start">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.2 3.31v2.77h3.57c2.08-1.92 3.27-4.74 3.27-8.09z"/>
         <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
@@ -36,8 +30,12 @@
       Continue with Google
     </a>
     {{end}}
-    <p class="login-foot">es-ES · ca-ES · en-AU</p>
   </main>
-  <script src="/static/app.js?v=4" defer></script>
+  <aside class="specimen" aria-label="Examples of corrections">
+    <p lang="es">Recibí un <del>mensage</del> <ins>mensaje</ins> ayer.</p>
+    <p lang="ca"><del>Ten</del> <ins>Te’n</ins> recordes?</p>
+    <p lang="en-AU">What <del>color</del> <ins>colour</ins> is it?</p>
+  </aside>
+  <script src="/static/app.js?v=5" defer></script>
 </body>
 </html>

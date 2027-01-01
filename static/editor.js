@@ -28,9 +28,21 @@
   let pollTimer = 0;
   let lastDetected = '';
   let lastHighlightedText = '';
-  let renderedMatchKeys = [];
-  let matchCardCache = new Map();
+  let prevText = ''; // text the current matches refer to
+  let hasResults = false;
+  let blocked = false; // 4xx: wait for a text or language change
+  let expired = false;
+  let backoff = 0;
+  let retryAt = 0;
   const EDITOR_POLL_MS = 2500;
+  const MAX_BACKOFF_MS = 60000;
+  const maxBytes = Number(ta.dataset.maxBytes) || 0;
+  const limitEl = document.getElementById('editor-limit');
+  const issueCount = document.getElementById('issue-count');
+  const userMeta = document.querySelector('meta[name="user-name"]');
+  const draftKey = userMeta && userMeta.content ? 'plDraft:' + userMeta.content : '';
+  let draftTimer = 0;
+  let loggingOut = false;
 
   const WORD_RE = /[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu;
 
@@ -61,7 +73,32 @@
     highlightsInner.style.transform = 'translate(' + (-ta.scrollLeft) + 'px,' + (-ta.scrollTop) + 'px)';
   }
 
+  // Keeps matches outside the edited span (shifting the later ones); drops the rest.
+  function shiftMatches(oldText, newText, list) {
+    if (oldText === newText) return list;
+    const max = Math.min(oldText.length, newText.length);
+    let pre = 0;
+    while (pre < max && oldText[pre] === newText[pre]) pre++;
+    let suf = 0;
+    while (suf < max - pre && oldText[oldText.length - 1 - suf] === newText[newText.length - 1 - suf]) suf++;
+    const oldEnd = oldText.length - suf;
+    const delta = newText.length - oldText.length;
+    const word = /[\p{L}\p{N}]/u;
+    const joined = (t, i) => word.test(t.charAt(i - 1)) && word.test(t.charAt(i));
+    const out = [];
+    list.forEach((m) => {
+      const end = m.offset + m.length;
+      // A letter typed right against a word changes that word too.
+      if (end <= pre && !(end === pre && joined(newText, end))) out.push(m);
+      else if (m.offset >= oldEnd && !(m.offset === oldEnd && joined(newText, m.offset + delta))) {
+        out.push(delta ? Object.assign({}, m, { offset: m.offset + delta }) : m);
+      }
+    });
+    return out;
+  }
+
   function renderHighlights() {
+    lastHighlightedText = ta.value;
     if (!highlightsInner) return;
     highlightsInner.replaceChildren();
     const text = ta.value;
@@ -85,7 +122,6 @@
       pos = end;
     });
     if (pos < text.length) highlightsInner.appendChild(document.createTextNode(text.slice(pos)));
-    lastHighlightedText = text;
     syncHighlightScroll();
   }
 
@@ -93,7 +129,18 @@
     if (popover) popover.hidden = true;
   }
 
-  function showPopover(match, anchor) {
+  function suggestionButton(match, s) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = s === '' ? 'Remove' : s.trim() ? s : 'Single space';
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      applySuggestion(match, s);
+    });
+    return btn;
+  }
+
+  function showPopover(match, anchor, fromKeyboard) {
     if (!popover || !match) return;
     const sev = severityOf(match);
     popSev.textContent = sev;
@@ -113,16 +160,7 @@
       empty.textContent = 'No suggestions.';
       popSug.appendChild(empty);
     } else {
-      suggestions.forEach((s) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.textContent = s;
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          applySuggestion(match, s);
-        });
-        popSug.appendChild(btn);
-      });
+      suggestions.forEach((s) => popSug.appendChild(suggestionButton(match, s)));
     }
     popover.hidden = false;
     const rect = anchor.getBoundingClientRect();
@@ -132,19 +170,26 @@
     if (top + pr.height > window.innerHeight - 8) top = Math.max(8, rect.top - pr.height - 8);
     popover.style.left = left + 'px';
     popover.style.top = top + 'px';
+    if (fromKeyboard) {
+      const first = popSug.querySelector('button') || popClose;
+      if (first) first.focus();
+    }
   }
 
   function applySuggestion(match, replacement) {
     closePopover();
+    if (ta.value !== lastHighlightedText || matches.indexOf(match) === -1) return;
+    matches = matches.filter((x) => x !== match);
     const start = match.offset;
     const end = Math.min(ta.value.length, match.offset + match.length);
     replaceRange(start, end, replacement, start + replacement.length, start + replacement.length);
+    renderIssues();
     ta.focus();
   }
 
   function updateDetectedDisplay() {
     const show = langSel && langSel.value === 'auto' && lastDetected;
-    if (autoOption) autoOption.textContent = show ? 'Auto-detect · ' + lastDetected : 'Auto-detect';
+    if (autoOption) autoOption.textContent = show ? 'Auto-detect (' + lastDetected + ')' : 'Auto-detect';
     if (detectedEl) {
       detectedEl.hidden = !show;
       detectedEl.textContent = show ? 'Detected: ' + lastDetected : '';
@@ -204,7 +249,8 @@
     ta.setSelectionRange(start, end);
     let inserted = false;
     try {
-      inserted = document.execCommand('insertText', false, text);
+      inserted = text ? document.execCommand('insertText', false, text)
+        : end > start && document.execCommand('delete');
     } catch (e) { inserted = false; }
     if (!inserted) {
       ta.setRangeText(text, start, end, 'end');
@@ -461,28 +507,79 @@
     }, 80);
   }
 
+  function renderIssues() {
+    closePopover();
+    renderHighlights();
+    if (issueCount) issueCount.textContent = hasResults ? String(matches.length) : '';
+    if (!resultsEl) return;
+    const frag = document.createDocumentFragment();
+    matches.forEach((m) => frag.appendChild(buildMatchCard(m)));
+    if (!matches.length && (!ta.value.trim() || (hasResults && ta.value === lastCheckedText))) {
+      const p = document.createElement('p');
+      p.className = 'muted';
+      p.textContent = ta.value.trim() ? 'No issues found.' : 'Corrections appear here as you write.';
+      frag.appendChild(p);
+    }
+    resultsEl.replaceChildren(frag);
+  }
+
   function clearIssues() {
     matches = [];
-    renderHighlights();
-    if (resultsEl) resultsEl.replaceChildren();
-    renderedMatchKeys = [];
-    matchCardCache = new Map();
-    if (statusEl) { statusEl.textContent = ''; statusEl.classList.remove('error'); }
+    hasResults = false;
+    renderIssues();
+    if (!expired) showStatus('', false);
+  }
+
+  function utf8Length(text) {
+    return new TextEncoder().encode(text).length;
+  }
+
+  function tooLongText(bytes) {
+    return 'Too long to check: ' + bytes.toLocaleString('en-US') + ' of ' + maxBytes.toLocaleString('en-US') + ' bytes.';
+  }
+
+  function updateLimit() {
+    if (!maxBytes) return;
+    const bytes = utf8Length(ta.value);
+    if (limitEl) {
+      limitEl.hidden = bytes < maxBytes * 0.8;
+      limitEl.textContent = bytes.toLocaleString('en-US') + ' of ' + maxBytes.toLocaleString('en-US') + ' bytes';
+    }
+    if (bytes > maxBytes && !expired) showStatus(tooLongText(bytes), true);
+  }
+
+  function saveDraft() {
+    clearTimeout(draftTimer);
+    if (!draftKey || loggingOut) return;
+    try {
+      if (ta.value) window.sessionStorage.setItem(draftKey, ta.value);
+      else window.sessionStorage.removeItem(draftKey);
+    } catch (e) {}
   }
 
   function onInput() {
     updateCounts();
     updatePreview();
     closePopover();
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraft, 300);
+    const text = ta.value;
+    const changed = text !== prevText;
+    if (changed) {
+      matches = shiftMatches(prevText, text, matches);
+      prevText = text;
+      blocked = false;
+    }
     lastCheckOk = false;
     lastCheckedText = null;
-    if (!ta.value.trim()) {
+    if (!text.trim()) {
       clearIssues();
       lastCheckedText = '';
       lastCheckOk = true;
+    } else if (changed) {
+      renderIssues();
     }
-    // Keep previous highlights/results visible until the next poll response;
-    // unchanged issues are then reused instead of wiped/rebuilt.
+    updateLimit();
   }
 
   // ---- Toolbar ----
@@ -527,17 +624,47 @@
       if (key === 'x' && e.shiftKey) { e.preventDefault(); wrapSelection('~~', '~~', 'strikethrough'); return; }
       if (key === 'd' && !e.shiftKey) { e.preventDefault(); duplicateLine(); return; }
       if (key === 'k' && e.shiftKey) { e.preventDefault(); deleteLine(); return; }
-      if (key === 'enter') { e.preventDefault(); runCheck(); return; }
+      if (key === 'enter') { e.preventDefault(); runCheck(true); return; }
+    }
+    if (e.altKey && !mod && e.key === 'Enter') {
+      const pos = ta.selectionStart;
+      const idx = matches.findIndex((m) => pos >= m.offset && pos <= m.offset + m.length);
+      if (idx !== -1 && ta.value === lastHighlightedText) {
+        e.preventDefault();
+        showPopover(matches[idx], markFor(idx) || ta, true);
+      }
+      return;
     }
     if (e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
       moveLine(e.key === 'ArrowUp' ? -1 : 1);
       return;
     }
+    // Escape, then Tab, leaves the textarea.
+    if (e.key === 'Escape') { tabLeaves = true; return; }
     if (e.key === 'Tab') {
+      if (tabLeaves) { tabLeaves = false; return; }
       e.preventDefault();
       indentSelection(e.shiftKey);
+      return;
     }
+    if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) tabLeaves = false;
+  }
+  let tabLeaves = false;
+
+  function markFor(idx) {
+    return highlightsInner ? highlightsInner.querySelector('.inline-mark[data-idx="' + idx + '"]') : null;
+  }
+
+  function jumpTo(match) {
+    if (ta.value !== lastHighlightedText) return;
+    ta.blur();
+    ta.setSelectionRange(match.offset, match.offset + match.length);
+    ta.focus();
+    const mark = markFor(matches.indexOf(match));
+    if (mark) ta.scrollTop = Math.max(0, mark.offsetTop - ta.clientHeight / 2);
+    syncHighlightScroll();
+    ta.scrollIntoView({ block: 'nearest' });
   }
 
   // ---- Check text ----
@@ -547,68 +674,54 @@
     statusEl.classList.toggle('error', !!isError);
   }
 
+  function showExpired() {
+    expired = true;
+    showStatus('Session expired. ', true);
+    if (!statusEl) return;
+    const a = document.createElement('a');
+    a.href = '/';
+    a.textContent = 'Sign in to keep checking';
+    statusEl.appendChild(a);
+  }
+
+  // Returns the delay in seconds.
+  function scheduleRetry(retryAfter) {
+    backoff = Math.min(MAX_BACKOFF_MS, backoff ? backoff * 2 : EDITOR_POLL_MS);
+    const ms = Math.max(backoff, (Number(retryAfter) || 0) * 1000);
+    retryAt = Date.now() + ms;
+    return Math.ceil(ms / 1000);
+  }
+
   function buildMatchCard(m) {
+    const sev = severityOf(m);
     const card = document.createElement('div');
-    card.className = 'match';
-    const msg = document.createElement('div');
+    card.className = 'match sev-' + sev;
+    const jump = document.createElement('button');
+    jump.type = 'button';
+    jump.className = 'match-jump';
+    const word = document.createElement('span');
+    word.className = 'match-word';
+    const marked = ta.value.slice(m.offset, m.offset + m.length);
+    word.textContent = marked.trim() ? (marked.length > 60 ? marked.slice(0, 59) + '…' : marked) : 'spaces';
+    const kind = document.createElement('span');
+    kind.className = 'match-kind';
+    kind.textContent = sev;
+    jump.append(word, kind);
+    jump.addEventListener('click', () => jumpTo(m));
+    const msg = document.createElement('p');
     msg.className = 'match-message';
-    msg.textContent = m.message || '(no message)';
-    card.appendChild(msg);
-    if (m.suggestions && m.suggestions.length > 0) {
+    msg.textContent = m.message || m.short_message || '(no message)';
+    card.append(jump, msg);
+    if (Array.isArray(m.suggestions) && m.suggestions.length) {
       const sug = document.createElement('div');
       sug.className = 'match-suggestions';
-      const label = document.createElement('span');
-      label.className = 'muted suggestions-label';
-      label.textContent = 'Suggestions:';
-      sug.appendChild(label);
-      m.suggestions.slice(0, 12).forEach((s) => {
-        const chip = document.createElement('span');
-        chip.textContent = s;
-        sug.appendChild(chip);
-      });
+      m.suggestions.slice(0, 5).forEach((s) => sug.appendChild(suggestionButton(m, s)));
       card.appendChild(sug);
     }
     return card;
   }
 
-  function renderMatches(data) {
-    if (!resultsEl) return;
-    const list = data.matches || [];
-    const counts = new Map();
-    const keys = [];
-    const entries = [];
-    list.forEach((m) => {
-      const base = [m.rule_id || '', m.offset, m.length, m.message || '', (m.suggestions || []).join('\u0001')].join('|');
-      const n = (counts.get(base) || 0) + 1;
-      counts.set(base, n);
-      const key = base + '#' + n;
-      keys.push(key);
-      entries.push([key, m]);
-    });
-    if (JSON.stringify(keys) === JSON.stringify(renderedMatchKeys)) return;
-    if (list.length === 0) {
-      const p = document.createElement('p');
-      p.className = 'muted';
-      p.textContent = 'No matches — no issues found.';
-      resultsEl.replaceChildren(p);
-      renderedMatchKeys = [];
-      matchCardCache = new Map();
-      return;
-    }
-    const nextCache = new Map();
-    const frag = document.createDocumentFragment();
-    entries.forEach(([key, m]) => {
-      let card = matchCardCache.get(key);
-      if (!card) card = buildMatchCard(m);
-      nextCache.set(key, card);
-      frag.appendChild(card);
-    });
-    resultsEl.replaceChildren(frag);
-    renderedMatchKeys = keys;
-    matchCardCache = nextCache;
-  }
-
-  async function runCheck() {
+  async function runCheck(force) {
     if (checking) return;
     const text = ta.value;
     const requestedLanguage = langSel ? langSel.value : 'auto';
@@ -618,8 +731,16 @@
       lastCheckOk = true;
       return;
     }
+    const bytes = maxBytes ? utf8Length(text) : 0;
+    if (bytes > maxBytes) {
+      blocked = true;
+      updateLimit();
+      return;
+    }
+    if (force) blocked = false;
     checking = true;
-    closePopover();
+    const slow = setTimeout(() => showStatus('Checking…', false), 600);
+    const current = () => ta.value === text && (langSel ? langSel.value : 'auto') === requestedLanguage;
     try {
       const resp = await fetch('/dashboard/playground/check', {
         method: 'POST',
@@ -629,37 +750,87 @@
       });
       let data = null;
       try { data = await resp.json(); } catch (e) {}
-      if (!resp.ok) {
-        lastCheckOk = false;
-        showStatus('Request failed: ' + (data && data.error ? data.error : 'HTTP ' + resp.status), true);
+      clearTimeout(slow);
+      if (resp.status === 401 || resp.status === 403 || resp.redirected || (!data && resp.status < 429)) {
+        showExpired();
         return;
       }
-      // Ignore stale responses if the user typed or changed language mid-request.
-      if (ta.value !== text || (langSel ? langSel.value : 'auto') !== requestedLanguage) {
+      if (resp.status === 429 || resp.status >= 500 || !data) {
         lastCheckOk = false;
+        const secs = scheduleRetry(resp.headers.get('Retry-After'));
+        showStatus('Check failed: ' + (data && data.error ? data.error : 'HTTP ' + resp.status) + '. Retrying in ' + secs + ' s.', true);
+        return;
+      }
+      if (!resp.ok) {
+        lastCheckOk = false;
+        if (current()) blocked = true;
+        showStatus('Check failed: ' + (data.error || 'HTTP ' + resp.status) + '.', true);
+        return;
+      }
+      if (expired) {
+        expired = false;
+        clearTimeout(pollTimer);
+        pollTimer = setTimeout(pollLoop, EDITOR_POLL_MS);
+      }
+      backoff = 0;
+      retryAt = 0;
+      // Ignore stale responses if the user typed or changed language mid-request.
+      if (!current()) {
+        lastCheckOk = false;
+        showStatus('', false);
         return;
       }
       if (requestedLanguage === 'auto' && data.language) {
         lastDetected = data.language;
         updateDetectedDisplay();
       }
-      const elapsed = typeof data.elapsed_ms === 'number' ? data.elapsed_ms.toFixed(1) : '?';
       const newMatches = Array.isArray(data.matches) ? data.matches : [];
-      const oldKey = JSON.stringify(matches);
-      const newKey = JSON.stringify(newMatches);
-      matches = newMatches;
-      const count = matches.length;
+      const changed = !hasResults || lastCheckedText !== text || JSON.stringify(newMatches) !== JSON.stringify(matches);
       lastCheckedText = text;
       lastCheckOk = true;
-      if (newKey !== oldKey || lastHighlightedText !== text) renderHighlights();
-      if (newKey !== oldKey) renderMatches(data);
-      showStatus('HTTP ' + data.status + ' · ' + elapsed + ' ms · ' + (data.language || '?') + ' · ' + count + ' match' + (count === 1 ? '' : 'es'), false);
+      hasResults = true;
+      if (changed) {
+        matches = newMatches;
+        renderIssues();
+      }
+      const count = matches.length;
+      showStatus(count ? count + (count === 1 ? ' issue' : ' issues') : 'No issues found', false);
     } catch (e) {
       lastCheckOk = false;
-      showStatus('Request failed: network or gateway error.', true);
+      showStatus("Can't reach the gateway. Retrying in " + scheduleRetry() + ' s.', true);
     } finally {
+      clearTimeout(slow);
       checking = false;
     }
+  }
+
+  function setupTabs() {
+    const names = ['issues', 'preview'];
+    const tabs = names.map((n) => document.getElementById('tab-' + n));
+    const panes = names.map((n) => document.getElementById('pane-' + n));
+    if (tabs.concat(panes).some((el) => !el)) return;
+    const KEY = 'ltEditorPane';
+    const select = (i) => {
+      tabs.forEach((tab, j) => {
+        tab.setAttribute('aria-selected', String(i === j));
+        tab.tabIndex = i === j ? 0 : -1;
+        panes[j].hidden = i !== j;
+      });
+      try { window.localStorage.setItem(KEY, names[i]); } catch (e) {}
+    };
+    tabs.forEach((tab, i) => {
+      tab.addEventListener('click', () => select(i));
+      tab.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        const next = (i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length;
+        select(next);
+        tabs[next].focus();
+      });
+    });
+    let saved = '';
+    try { saved = window.localStorage.getItem(KEY); } catch (e) {}
+    select(Math.max(0, names.indexOf(saved)));
   }
 
   ta.addEventListener('input', onInput);
@@ -674,20 +845,32 @@
       e.stopPropagation();
       const idx = Number(mark.dataset.idx);
       const match = matches[idx];
-      if (match) {
+      if (match && ta.value === lastHighlightedText) {
         ta.setSelectionRange(match.offset, match.offset + match.length);
         showPopover(match, mark);
       }
     });
   }
-  if (popClose) popClose.addEventListener('click', closePopover);
+  if (popClose) popClose.addEventListener('click', () => { closePopover(); ta.focus(); });
+  ta.addEventListener('blur', () => { tabLeaves = false; });
+  window.addEventListener('pagehide', saveDraft);
+  document.querySelectorAll('form[action="/logout"]').forEach((form) => {
+    form.addEventListener('submit', () => {
+      loggingOut = true;
+      clearTimeout(draftTimer);
+      try { if (draftKey) window.sessionStorage.removeItem(draftKey); } catch (e) {}
+    });
+  });
   document.addEventListener('click', (e) => {
     if (!popover || popover.hidden) return;
     if (popover.contains(e.target) || e.target.closest('.inline-mark')) return;
     closePopover();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closePopover();
+    if (e.key !== 'Escape' || !popover || popover.hidden) return;
+    const hadFocus = popover.contains(document.activeElement);
+    closePopover();
+    if (hadFocus) ta.focus();
   });
   if (langSel) {
     langSel.addEventListener('change', () => {
@@ -699,23 +882,29 @@
       }
       lastCheckOk = false;
       lastCheckedText = null;
-      matches = [];
-      renderHighlights();
-      closePopover();
+      blocked = false;
+      clearIssues();
     });
   }
   function pollLoop() {
     clearTimeout(pollTimer);
-    const due = ta.value.trim() && (!lastCheckOk || ta.value !== lastCheckedText);
-    if (due) {
-      runCheck().finally(() => {
-        pollTimer = setTimeout(pollLoop, EDITOR_POLL_MS);
-      });
-    } else {
-      pollTimer = setTimeout(pollLoop, EDITOR_POLL_MS);
-    }
+    if (expired) return;
+    const wait = retryAt - Date.now();
+    const due = wait <= 0 && !blocked && ta.value.trim() && (!lastCheckOk || ta.value !== lastCheckedText);
+    const next = () => {
+      const left = retryAt - Date.now();
+      pollTimer = setTimeout(pollLoop, left > 0 ? Math.min(left, EDITOR_POLL_MS) : EDITOR_POLL_MS);
+    };
+    if (due) runCheck().finally(next);
+    else next();
   }
   setupSplitter();
+  setupTabs();
+  try {
+    if (draftKey && !ta.value) ta.value = window.sessionStorage.getItem(draftKey) || '';
+  } catch (e) {}
+  prevText = ta.value;
+  updateLimit();
   updateCounts();
   updatePreview();
   updateDetectedDisplay();
