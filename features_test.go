@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func startGoogleWithQuery(t *testing.T, client *http.Client, ts *httptest.Server, query string) (string, *http.Cookie) {
@@ -194,5 +195,67 @@ func TestPasswordMinimumEight(t *testing.T) {
 	}
 	if err := validateNewPassword("1234567"); err == nil {
 		t.Fatal("7-character password accepted")
+	}
+}
+
+func TestSetAdminPasswordRevokesAccess(t *testing.T) {
+	st, err := LoadStore(t.TempDir() + "/state.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	phc, err := hashPassword("old-password-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateUser("alice", phc); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.LinkGoogle("alice", "alice@example.org", "sub-1"); err != nil {
+		t.Fatal(err)
+	}
+	_, secret, err := st.CreateToken("alice", "Phone", 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newPHC, _ := hashPassword("new-password-123")
+	if created, err := st.SetAdminPassword("alice", newPHC); err != nil || created {
+		t.Fatalf("reset failed: created=%v err=%v", created, err)
+	}
+	if st.IsGoogleLinked("alice") || st.UserEmail("alice") != "" {
+		t.Fatal("linked Google survived admin password reset")
+	}
+	if _, status := st.ValidateAndUse(secret, time.Now()); status != TokenRevoked {
+		t.Fatalf("token survived admin password reset: %v", status)
+	}
+}
+
+func TestReplaceTokenRestoresStateOnSaveFailure(t *testing.T) {
+	dir := t.TempDir()
+	st, err := LoadStore(dir + "/state.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	rec, secret, err := st.CreateToken("admin", "Laptop", 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.mu.Lock()
+	good := st.path
+	st.path = good + "/not-a-directory/state.json"
+	st.mu.Unlock()
+	if _, _, err := st.ReplaceToken("admin", rec.ID, 10); err == nil {
+		t.Fatal("replace unexpectedly succeeded with unwritable path")
+	}
+	st.mu.Lock()
+	st.path = good
+	tokens := append([]TokenRecord(nil), st.state.Tokens...)
+	st.mu.Unlock()
+	if len(tokens) != 1 || tokens[0].RevokedAt != nil || tokens[0].ReplacedBy != "" {
+		t.Fatalf("token state corrupted after failed save: %+v", tokens)
+	}
+	if _, status := st.ValidateAndUse(secret, time.Now()); status != TokenActive {
+		t.Fatalf("old token no longer active: %v", status)
 	}
 }
