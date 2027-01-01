@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{.CSRF}}">
   <title>Editor — PerfectLingua</title>
-  <link rel="stylesheet" href="/static/style.css?v=5">
+  <link rel="stylesheet" href="/static/style.css?v=6">
 </head>
 <body>
   {{template "topbar" .}}
@@ -68,6 +68,9 @@
       <div id="editor-results" class="results"></div>
     </section>
   </main>
-  <script src="/static/editor.js?v=3" defer></script>
+  <script src="/i18n.js" defer></script>
+  <script src="/static/i18n-dom.js" defer></script>
+  <script src="/static/app.js?v=6" defer></script>
+  <script src="/static/editor.js?v=5" defer></script>
 </body>
 </html>

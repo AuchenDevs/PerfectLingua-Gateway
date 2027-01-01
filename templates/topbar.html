@@ -1,5 +1,6 @@
 {{define "topbar"}}
 <header class="topbar">
+  {{template "langmenu" .}}
   <a class="brand" href="/">
     <span class="brand-name">PerfectLingua</span>
     <span class="brand-sub">Gateway</span>
@@ -12,11 +13,6 @@
     {{if .IsAdmin}}<a href="/dashboard/admin"{{if eq .Page "admin"}} class="active"{{end}}>Admin</a>{{end}}
     <a href="/privacy">Privacy</a>
   </nav>
-  <div class="lang-switch" aria-label="Language">
-    <a class="lang-link" data-lang="en" href="/lang/en">EN</a>
-    <a class="lang-link" data-lang="es" href="/lang/es">ES</a>
-    <a class="lang-link" data-lang="ca" href="/lang/ca">CA</a>
-  </div>
   <div class="account">
     <span class="account-name">{{.Username}}</span>
     <form method="post" action="/logout">

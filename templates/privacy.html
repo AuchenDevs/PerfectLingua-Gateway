@@ -4,17 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{if eq .Lang "ca"}}Política de privadesa — PerfectLingua{{else if eq .Lang "es"}}Política de privacidad — PerfectLingua{{else}}Privacy policy — PerfectLingua{{end}}</title>
-  <link rel="stylesheet" href="/static/style.css?v=5">
+  <link rel="stylesheet" href="/static/style.css?v=6">
 </head>
 <body class="privacy-page">
   <main class="privacy-card">
     <header class="privacy-head">
+      {{template "langmenu" .}}
       <a class="brand" href="/"><span class="brand-name">PerfectLingua</span></a>
-      <nav class="lang-switch" aria-label="Language">
-        <a href="/lang/en?next=/privacy"{{if eq .Lang "en"}} class="active"{{end}}>EN</a>
-        <a href="/lang/es?next=/privacy"{{if eq .Lang "es"}} class="active"{{end}}>ES</a>
-        <a href="/lang/ca?next=/privacy"{{if eq .Lang "ca"}} class="active"{{end}}>CA</a>
-      </nav>
     </header>
 
 {{if eq .Lang "ca"}}
