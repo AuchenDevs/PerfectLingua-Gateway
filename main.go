@@ -40,6 +40,8 @@ type Config struct {
 	Concurrency            int
 	TokenRatePerMin        float64
 	TokenBurst             float64
+	IPRatePerMin           float64
+	IPBurst                float64
 	LoginWindow            time.Duration
 	LoginMaxFails          int
 	TrustCFHeaders         bool
@@ -226,6 +228,11 @@ func loadConfig() Config {
 	if rate <= 0 || burst < 1 {
 		log.Fatal("token rate/burst must be positive")
 	}
+	ipRate := envFloat("GATEWAY_IP_RATE_PER_MIN", 600)
+	ipBurst := envFloat("GATEWAY_IP_BURST", 120)
+	if ipRate < 0 || ipBurst < 0 || (ipRate > 0 && ipBurst < 1) {
+		log.Fatal("IP rate/burst must be non-negative, with burst >= 1 when enabled")
+	}
 	maxFails := envInt("GATEWAY_LOGIN_MAX_FAILS", 5)
 	if maxFails < 1 || maxFails > 100 {
 		log.Fatal("GATEWAY_LOGIN_MAX_FAILS out of range")
@@ -260,6 +267,8 @@ func loadConfig() Config {
 		Concurrency:            conc,
 		TokenRatePerMin:        rate,
 		TokenBurst:             burst,
+		IPRatePerMin:           ipRate,
+		IPBurst:                ipBurst,
 		LoginWindow:            parseDurationEnv("GATEWAY_LOGIN_WINDOW", 15*time.Minute),
 		LoginMaxFails:          maxFails,
 		TrustCFHeaders:         trustCF,

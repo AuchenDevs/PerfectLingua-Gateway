@@ -248,14 +248,24 @@ func (l *LoginLimiter) limit(key string) int {
 // Allow reserves one attempt on every key, or returns false and the seconds to
 // wait if any key is exhausted.
 func (l *LoginLimiter) Allow(keys []string, now time.Time) (bool, int) {
+	const maxEntries = 4096
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.entries) > 4096 {
+	if len(l.entries) >= maxEntries {
 		for k, e := range l.entries {
 			if !now.Before(e.until) {
 				delete(l.entries, k)
 			}
 		}
+	}
+	missing := 0
+	for _, k := range keys {
+		if l.entries[k] == nil {
+			missing++
+		}
+	}
+	if len(l.entries)+missing > maxEntries {
+		return false, int(l.window.Seconds()) + 1
 	}
 	for _, k := range keys {
 		e := l.entries[k]
