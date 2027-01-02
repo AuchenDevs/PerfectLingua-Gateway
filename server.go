@@ -192,10 +192,15 @@ func (s *Server) hardeningMiddleware(next http.Handler) http.Handler {
 		if strings.HasPrefix(s.cfg.PublicOrigin, "https://") && h.Get("Strict-Transport-Security") == "" {
 			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}
-		if s.ipLimiter != nil && r.URL.Path != "/healthz" {
+		if s.ipLimiter != nil && r.URL.Path != "/healthz" && !strings.HasPrefix(r.URL.Path, "/static/") {
 			if !s.ipLimiter.Allow("ip:"+s.clientIP(r), time.Now()) {
 				w.Header().Set("Retry-After", "1")
-				http.Error(w, "too many requests", http.StatusTooManyRequests)
+				if strings.HasPrefix(r.URL.Path, "/api/") {
+					setAPICORS(w)
+					writeAPIError(w, http.StatusTooManyRequests, "rate_limit_exceeded")
+				} else {
+					http.Error(w, "too many requests", http.StatusTooManyRequests)
+				}
 				return
 			}
 		}

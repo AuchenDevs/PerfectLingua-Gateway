@@ -524,4 +524,42 @@ func TestLimiterMapsStayBounded(t *testing.T) {
 	if len(ll.entries) > 4096 {
 		t.Fatalf("login limiter entries grew to %d", len(ll.entries))
 	}
+	if ok, _ := ll.Allow([]string{"ip:new", "u:new|user"}, now); !ok {
+		t.Fatal("new identity rejected when bounded login limiter is full")
+	}
+	if len(ll.entries) > 4096 {
+		t.Fatalf("login limiter entries exceeded bound after insert: %d", len(ll.entries))
+	}
+}
+
+func TestHardeningAPIRateLimitReturnsJSON(t *testing.T) {
+	cfg := testConfig(t, "http://127.0.0.1:1")
+	cfg.IPRatePerMin = 1
+	cfg.IPBurst = 1
+	_, ts := newTestServer(t, cfg)
+	req, _ := http.NewRequest("GET", ts.URL+"/api/fake/v2/check", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("first API request status = %d", resp.StatusCode)
+	}
+	req2, _ := http.NewRequest("GET", ts.URL+"/api/fake/v2/check", nil)
+	resp2, err := http.DefaultClient.Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := io.ReadAll(resp2.Body)
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("second API request status = %d, want 429", resp2.StatusCode)
+	}
+	if resp2.Header.Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatal("API 429 missing CORS header")
+	}
+	if !strings.Contains(string(data), "rate_limit_exceeded") {
+		t.Fatalf("API 429 body = %q", data)
+	}
 }

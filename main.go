@@ -229,7 +229,7 @@ func loadConfig() Config {
 		log.Fatal("token rate/burst must be positive")
 	}
 	ipRate := envFloat("GATEWAY_IP_RATE_PER_MIN", 600)
-	ipBurst := envFloat("GATEWAY_IP_BURST", 120)
+	ipBurst := envFloat("GATEWAY_IP_BURST", 180)
 	if ipRate < 0 || ipBurst < 0 || (ipRate > 0 && ipBurst < 1) {
 		log.Fatal("IP rate/burst must be non-negative, with burst >= 1 when enabled")
 	}

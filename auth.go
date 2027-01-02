@@ -251,21 +251,48 @@ func (l *LoginLimiter) Allow(keys []string, now time.Time) (bool, int) {
 	const maxEntries = 4096
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.entries) >= maxEntries {
-		for k, e := range l.entries {
-			if !now.Before(e.until) {
-				delete(l.entries, k)
-			}
-		}
-	}
+	needed := make(map[string]struct{}, len(keys))
 	missing := 0
 	for _, k := range keys {
+		if _, seen := needed[k]; seen {
+			continue
+		}
+		needed[k] = struct{}{}
 		if l.entries[k] == nil {
 			missing++
 		}
 	}
 	if len(l.entries)+missing > maxEntries {
-		return false, int(l.window.Seconds()) + 1
+		for k, e := range l.entries {
+			if !now.Before(e.until) {
+				delete(l.entries, k)
+			}
+		}
+		missing = 0
+		for k := range needed {
+			if l.entries[k] == nil {
+				missing++
+			}
+		}
+		// Bounded approximate limiter: evict the live counter closest to expiry
+		// (never one of the keys being recorded) rather than rejecting every
+		// unseen identity when unrelated traffic fills the map.
+		for len(l.entries)+missing > maxEntries {
+			victim := ""
+			var victimUntil time.Time
+			for k, e := range l.entries {
+				if _, keep := needed[k]; keep {
+					continue
+				}
+				if victim == "" || e.until.Before(victimUntil) {
+					victim, victimUntil = k, e.until
+				}
+			}
+			if victim == "" {
+				break
+			}
+			delete(l.entries, victim)
+		}
 	}
 	for _, k := range keys {
 		e := l.entries[k]

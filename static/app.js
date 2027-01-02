@@ -133,7 +133,9 @@
     const links = Array.from(nav.querySelectorAll('a'));
     const activeLink = nav.querySelector('a.active');
     let hovered = null;
+    let focused = null;
     let current = activeLink;
+    const preferred = () => hovered || focused || current;
     function moveTo(link) {
       if (!link) {
         underline.style.opacity = '0';
@@ -148,7 +150,12 @@
     function setHovered(link) {
       if (link === hovered) return;
       hovered = link;
-      moveTo(link || current);
+      moveTo(preferred());
+    }
+    function setFocused(link) {
+      if (link === focused) return;
+      focused = link;
+      moveTo(preferred());
     }
     if (current) moveTo(current);
     nav.addEventListener('mousemove', (e) => {
@@ -157,12 +164,12 @@
     });
     nav.addEventListener('mouseleave', () => setHovered(null));
     links.forEach((link) => {
-      link.addEventListener('focus', () => setHovered(link));
-      link.addEventListener('blur', () => setHovered(null));
+      link.addEventListener('focus', () => setFocused(link));
+      link.addEventListener('blur', () => setFocused(null));
     });
-    window.addEventListener('resize', () => moveTo(hovered || current));
-    window.addEventListener('load', () => moveTo(hovered || current));
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => moveTo(hovered || current));
+    window.addEventListener('resize', () => moveTo(preferred()));
+    window.addEventListener('load', () => moveTo(preferred()));
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => moveTo(preferred()));
   })();
 
   const pgText = document.getElementById('pg-text');
