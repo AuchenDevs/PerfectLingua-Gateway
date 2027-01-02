@@ -563,3 +563,20 @@ func TestHardeningAPIRateLimitReturnsJSON(t *testing.T) {
 		t.Fatalf("API 429 body = %q", data)
 	}
 }
+
+func TestLoginLimiterNeverEvictsLockedEntry(t *testing.T) {
+	ll := NewLoginLimiter(1, time.Hour)
+	now := time.Now()
+	if ok, _ := ll.Allow([]string{"u:locked"}, now); !ok {
+		t.Fatal("first attempt for locked key rejected")
+	}
+	for i := 0; i < 5000; i++ {
+		ll.Allow([]string{"ip:fill" + strconv.Itoa(i)}, now)
+	}
+	if ok, _ := ll.Allow([]string{"u:locked"}, now); ok {
+		t.Fatal("locked key was evicted and became admissible")
+	}
+	if len(ll.entries) > 4096 {
+		t.Fatalf("login limiter entries exceeded bound: %d", len(ll.entries))
+	}
+}
