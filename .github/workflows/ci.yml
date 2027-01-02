@@ -24,7 +24,7 @@ jobs:
       - name: Build gateway binary
         run: CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w" -o perfectlingua-gateway .
       - name: Upload gateway binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: perfectlingua-gateway-linux-amd64
           path: perfectlingua-gateway
