@@ -134,8 +134,13 @@
     const activeLink = nav.querySelector('a.active');
     let hovered = null;
     let focused = null;
+    let lastInput = null;
     let current = activeLink;
-    const preferred = () => hovered || focused || current;
+    const preferred = () => {
+      if (lastInput === 'pointer' && hovered) return hovered;
+      if (lastInput === 'keyboard' && focused) return focused;
+      return focused || hovered || current;
+    };
     function moveTo(link) {
       if (!link) {
         underline.style.opacity = '0';
@@ -147,25 +152,31 @@
       underline.style.transform = 'translateX(' + (r.left - navRect.left) + 'px)';
       underline.style.opacity = '1';
     }
-    function setHovered(link) {
-      if (link === hovered) return;
-      hovered = link;
-      moveTo(preferred());
-    }
-    function setFocused(link) {
-      if (link === focused) return;
-      focused = link;
-      moveTo(preferred());
-    }
     if (current) moveTo(current);
     nav.addEventListener('mousemove', (e) => {
       const link = e.target.closest('a');
-      setHovered(link && nav.contains(link) ? link : null);
+      const target = link && nav.contains(link) ? link : null;
+      if (target === hovered && (target === null || lastInput === 'pointer')) return;
+      hovered = target;
+      if (target) lastInput = 'pointer';
+      moveTo(preferred());
     });
-    nav.addEventListener('mouseleave', () => setHovered(null));
+    nav.addEventListener('mouseleave', () => {
+      if (!hovered) return;
+      hovered = null;
+      moveTo(preferred());
+    });
     links.forEach((link) => {
-      link.addEventListener('focus', () => setFocused(link));
-      link.addEventListener('blur', () => setFocused(null));
+      link.addEventListener('focus', () => {
+        focused = link;
+        lastInput = 'keyboard';
+        moveTo(preferred());
+      });
+      link.addEventListener('blur', () => {
+        if (focused !== link) return;
+        focused = null;
+        moveTo(preferred());
+      });
     });
     window.addEventListener('resize', () => moveTo(preferred()));
     window.addEventListener('load', () => moveTo(preferred()));
