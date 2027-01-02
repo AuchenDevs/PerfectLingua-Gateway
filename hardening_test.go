@@ -567,7 +567,7 @@ func TestHardeningAPIRateLimitReturnsJSON(t *testing.T) {
 func TestLoginLimiterNeverEvictsLockedEntry(t *testing.T) {
 	ll := NewLoginLimiter(1, time.Hour)
 	now := time.Now()
-	if ok, _ := ll.Allow([]string{"u:locked"}, now); !ok {
+	if ok, _ := ll.Allow([]string{"u:locked"}, now.Add(-2*time.Minute)); !ok {
 		t.Fatal("first attempt for locked key rejected")
 	}
 	for i := 0; i < 5000; i++ {
