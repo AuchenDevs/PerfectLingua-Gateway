@@ -29,19 +29,29 @@ func NewTokenLimiter(perMin, burst float64) *TokenLimiter {
 }
 
 func (l *TokenLimiter) Allow(key string, now time.Time) bool {
+	const maxBuckets = 4096
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	b := l.buckets[key]
 	if b == nil {
-		b = &bucket{tokens: l.burst, last: now}
-		l.buckets[key] = b
-		if len(l.buckets) > 4096 {
+		if len(l.buckets) >= maxBuckets {
+			var oldestKey string
+			var oldest time.Time
 			for k, v := range l.buckets {
-				if now.Sub(v.last) > 10*time.Minute && k != key {
+				if now.Sub(v.last) > 10*time.Minute {
 					delete(l.buckets, k)
+					continue
+				}
+				if oldestKey == "" || v.last.Before(oldest) {
+					oldestKey, oldest = k, v.last
 				}
 			}
+			if len(l.buckets) >= maxBuckets && oldestKey != "" {
+				delete(l.buckets, oldestKey)
+			}
 		}
+		b = &bucket{tokens: l.burst, last: now}
+		l.buckets[key] = b
 	}
 	if elapsed := now.Sub(b.last).Seconds(); elapsed > 0 {
 		b.tokens += elapsed * l.rate

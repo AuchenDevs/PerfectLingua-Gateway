@@ -83,6 +83,8 @@ Copy [`.env.example`](.env.example) to `.env` (ignored by git) and export the va
 | `GATEWAY_GOOGLE_ALLOWED_DOMAINS` | required when Google is enabled | Comma-separated OAuth email domains; e.g. `tecnocampus.cat` also allows subdomains |
 | `GATEWAY_GOOGLE_REQUIRE_WORKSPACE` | `false` | Also require Google Workspace `hd` claim |
 | `GATEWAY_TRUST_CF_HEADERS` | `false` | Trust `CF-Connecting-IP` from loopback Cloudflare Tunnel |
+| `GATEWAY_IP_RATE_PER_MIN` | `600` | Per-client-IP request budget (tokens per minute; 0 disables) |
+| `GATEWAY_IP_BURST` | `180` | Per-client-IP request burst; `/healthz` and `/static/` are exempt |
 | `GATEWAY_COMPARE_UPSTREAM` | unset | Optional official LanguageTool origin for debug comparison (e.g. `http://127.0.0.1:8084`) |
 | `GATEWAY_TRUST_FORWARDED_FOR` | `false` | Trust `X-Forwarded-For` from loopback nginx/Caddy/Traefik; mutually exclusive with Cloudflare option |
 | `GATEWAY_ALLOW_NON_LOOPBACK` | `false` | Allow non-loopback listen/upstream addresses for container use |
@@ -107,7 +109,7 @@ Google login is disabled until both `GATEWAY_GOOGLE_CLIENT_ID` and `GATEWAY_GOOG
 - Every password field has a Show/Hide eye toggle (`static/app.js`, no inline scripts). New passwords need at least 8 characters.
 - Google-created users get the same onboarding flow and can later sign in with password or Google. Google accounts are bound to their permanent Google account ID; admins cannot promote Google-registered users by name match, and users can link/unlink Google from Settings after confirming their password.
 - Admin password resets and `-set-admin <username>` revoke the target's sessions and device tokens. `/healthz` returns `ok`. Each user can hold at most 50 active tokens; revoked/expired tokens are pruned after 90 days.
-- Behind Cloudflare Tunnel or another reverse proxy, set exactly one of `GATEWAY_TRUST_CF_HEADERS` or `GATEWAY_TRUST_FORWARDED_FOR`; otherwise every visitor shares one login-limit address.
+- Behind Cloudflare Tunnel or another reverse proxy, set exactly one of `GATEWAY_TRUST_CF_HEADERS` or `GATEWAY_TRUST_FORWARDED_FOR`; otherwise every visitor shares one login-limit address and one per-IP request-budget bucket (which can cause 429s for shared addresses).
 
 ### Debug comparison
 

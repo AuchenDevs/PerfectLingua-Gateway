@@ -13,6 +13,7 @@
     <a href="/danger"{{if eq .Page "danger"}} class="active"{{end}}>Danger zone</a>
     {{if .IsAdmin}}<a href="/dashboard/admin"{{if eq .Page "admin"}} class="active"{{end}}>Admin</a>{{end}}
     <a href="/privacy">Privacy</a>
+    <span class="nav-underline" aria-hidden="true"></span>
   </nav>
   <div class="account">
     <span class="account-name">{{.Username}}</span>

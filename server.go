@@ -25,6 +25,7 @@ type Server struct {
 	sessions     *SessionManager
 	loginLimiter *LoginLimiter
 	rateLimiter  *TokenLimiter
+	ipLimiter    *TokenLimiter
 	client       *http.Client
 	sem          chan struct{}
 	checks       *checkTracker
@@ -96,6 +97,10 @@ func NewServer(cfg Config, store *Store, auth *Auth) (*Server, error) {
 			return http.ErrUseLastResponse
 		},
 	}
+	var ipLimiter *TokenLimiter
+	if cfg.IPRatePerMin > 0 && cfg.IPBurst >= 1 {
+		ipLimiter = NewTokenLimiter(cfg.IPRatePerMin, cfg.IPBurst)
+	}
 	return &Server{
 		cfg:          cfg,
 		store:        store,
@@ -103,6 +108,7 @@ func NewServer(cfg Config, store *Store, auth *Auth) (*Server, error) {
 		sessions:     NewSessionManager(store, cfg.SessionTTL),
 		loginLimiter: NewLoginLimiter(cfg.LoginMaxFails, cfg.LoginWindow),
 		rateLimiter:  NewTokenLimiter(cfg.TokenRatePerMin, cfg.TokenBurst),
+		ipLimiter:    ipLimiter,
 		client:       client,
 		sem:          make(chan struct{}, cfg.Concurrency),
 		checks:       newCheckTracker(),
@@ -161,7 +167,49 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "ok\n")
 	})
-	return mux
+	return s.hardeningMiddleware(mux)
+}
+
+// hardeningMiddleware applies security headers, a per-client request budget
+// and a global body cap before any route runs. The per-IP limiter is enabled
+// only when configured (production defaults come from loadConfig; test Config
+// literals leave it disabled).
+func (s *Server) hardeningMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		if h.Get("X-Content-Type-Options") == "" {
+			h.Set("X-Content-Type-Options", "nosniff")
+		}
+		if h.Get("Referrer-Policy") == "" {
+			h.Set("Referrer-Policy", "no-referrer")
+		}
+		if h.Get("X-Frame-Options") == "" {
+			h.Set("X-Frame-Options", "DENY")
+		}
+		if h.Get("Permissions-Policy") == "" {
+			h.Set("Permissions-Policy", "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()")
+		}
+		if strings.HasPrefix(s.cfg.PublicOrigin, "https://") && h.Get("Strict-Transport-Security") == "" {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		if s.ipLimiter != nil && r.URL.Path != "/healthz" && !strings.HasPrefix(r.URL.Path, "/static/") {
+			if !s.ipLimiter.Allow("ip:"+s.clientIP(r), time.Now()) {
+				w.Header().Set("Retry-After", "1")
+				if strings.HasPrefix(r.URL.Path, "/api/") {
+					setAPICORS(w)
+					writeAPIError(w, http.StatusTooManyRequests, "rate_limit_exceeded")
+				} else {
+					http.Error(w, "too many requests", http.StatusTooManyRequests)
+				}
+				return
+			}
+		}
+		if s.cfg.MaxBodyBytes > 0 && r.Body != nil &&
+			(r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) {
+			r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxBodyBytes)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) AccessLog(next http.Handler) http.Handler {

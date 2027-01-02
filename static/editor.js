@@ -725,9 +725,14 @@
   }
   setupSplitter();
   const userNameMeta = document.querySelector('meta[name="user-name"]');
-  const draftKey = 'ltEditorDraft:' + ((userNameMeta && userNameMeta.content) ? userNameMeta.content : 'default');
+  const draftKey = window.__plEditorDraftKey || ('ltEditorDraft:' + ((userNameMeta && userNameMeta.content) ? userNameMeta.content : 'default'));
   try {
-    const savedDraft = window.localStorage.getItem(draftKey);
+    let savedDraft;
+    try {
+      savedDraft = window.localStorage.getItem(draftKey);
+    } catch (e) {
+      savedDraft = (typeof window.__plEditorDraft === 'string') ? window.__plEditorDraft : null;
+    }
     if (savedDraft && !ta.value.trim()) ta.value = savedDraft;
   } catch (e) {}
   let draftTimer = 0;
@@ -745,5 +750,6 @@
   updateCounts();
   updatePreview();
   updateDetectedDisplay();
+  document.documentElement.classList.remove('editor-booting');
   pollTimer = setTimeout(pollLoop, 150);
 })();

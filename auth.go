@@ -248,13 +248,67 @@ func (l *LoginLimiter) limit(key string) int {
 // Allow reserves one attempt on every key, or returns false and the seconds to
 // wait if any key is exhausted.
 func (l *LoginLimiter) Allow(keys []string, now time.Time) (bool, int) {
+	const maxEntries = 4096
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.entries) > 4096 {
+	needed := make(map[string]struct{}, len(keys))
+	missing := 0
+	for _, k := range keys {
+		if _, seen := needed[k]; seen {
+			continue
+		}
+		needed[k] = struct{}{}
+		if l.entries[k] == nil {
+			missing++
+		}
+	}
+	if len(l.entries)+missing > maxEntries {
 		for k, e := range l.entries {
 			if !now.Before(e.until) {
 				delete(l.entries, k)
 			}
+		}
+		missing = 0
+		for k := range needed {
+			if l.entries[k] == nil {
+				missing++
+			}
+		}
+		// Bounded approximate limiter: evict the earliest-expiring counter that
+		// is still below its limit (never a requested key or an exhausted lock).
+		// If every candidate is exhausted, preserve the locks and fail closed for
+		// the unseen keys rather than resetting active lockouts.
+		evict := len(l.entries) + missing - maxEntries
+		eligible := 0
+		for k, e := range l.entries {
+			if _, keep := needed[k]; keep {
+				continue
+			}
+			if e.attempts < l.limit(k) {
+				eligible++
+			}
+		}
+		if eligible < evict {
+			return false, int(l.window.Seconds()) + 1
+		}
+		for len(l.entries)+missing > maxEntries {
+			victim := ""
+			var victimUntil time.Time
+			for k, e := range l.entries {
+				if _, keep := needed[k]; keep {
+					continue
+				}
+				if e.attempts >= l.limit(k) {
+					continue
+				}
+				if victim == "" || e.until.Before(victimUntil) {
+					victim, victimUntil = k, e.until
+				}
+			}
+			if victim == "" {
+				return false, int(l.window.Seconds()) + 1
+			}
+			delete(l.entries, victim)
 		}
 	}
 	for _, k := range keys {

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -470,5 +471,112 @@ func TestOlderGoogleAccountsAreRecognised(t *testing.T) {
 	}
 	if u, created, err := st.FindOrCreateOAuthUser("joan@example.org", "1"); err != nil || created || u.GoogleSub != "1" {
 		t.Fatalf("older account not bound on sign-in: %+v %t %v", u, created, err)
+	}
+}
+
+func TestHardeningHeadersAndIPRateLimit(t *testing.T) {
+	cfg := testConfig(t, "http://127.0.0.1:1")
+	cfg.IPRatePerMin = 1
+	cfg.IPBurst = 1
+	_, ts := newTestServer(t, cfg)
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err := client.Get(ts.URL + "/privacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("first request status = %d", resp.StatusCode)
+	}
+	for _, h := range []string{"X-Content-Type-Options", "Referrer-Policy", "X-Frame-Options", "Permissions-Policy"} {
+		if resp.Header.Get(h) == "" {
+			t.Fatalf("missing security header %s", h)
+		}
+	}
+	resp2, err := client.Get(ts.URL + "/privacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("second request status = %d, want 429", resp2.StatusCode)
+	}
+	if resp2.Header.Get("Retry-After") == "" {
+		t.Fatal("missing Retry-After on 429")
+	}
+}
+
+func TestLimiterMapsStayBounded(t *testing.T) {
+	now := time.Now()
+	tl := NewTokenLimiter(60, 1)
+	for i := 0; i < 5000; i++ {
+		tl.Allow("k"+strconv.Itoa(i), now)
+	}
+	if len(tl.buckets) > 4096 {
+		t.Fatalf("token limiter buckets grew to %d", len(tl.buckets))
+	}
+	ll := NewLoginLimiter(5, time.Hour)
+	for i := 0; i < 5000; i++ {
+		ll.Allow([]string{"ip:" + strconv.Itoa(i)}, now)
+	}
+	if len(ll.entries) > 4096 {
+		t.Fatalf("login limiter entries grew to %d", len(ll.entries))
+	}
+	if ok, _ := ll.Allow([]string{"ip:new", "u:new|user"}, now); !ok {
+		t.Fatal("new identity rejected when bounded login limiter is full")
+	}
+	if len(ll.entries) > 4096 {
+		t.Fatalf("login limiter entries exceeded bound after insert: %d", len(ll.entries))
+	}
+}
+
+func TestHardeningAPIRateLimitReturnsJSON(t *testing.T) {
+	cfg := testConfig(t, "http://127.0.0.1:1")
+	cfg.IPRatePerMin = 1
+	cfg.IPBurst = 1
+	_, ts := newTestServer(t, cfg)
+	req, _ := http.NewRequest("GET", ts.URL+"/api/fake/v2/check", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("first API request status = %d", resp.StatusCode)
+	}
+	req2, _ := http.NewRequest("GET", ts.URL+"/api/fake/v2/check", nil)
+	resp2, err := http.DefaultClient.Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := io.ReadAll(resp2.Body)
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("second API request status = %d, want 429", resp2.StatusCode)
+	}
+	if resp2.Header.Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatal("API 429 missing CORS header")
+	}
+	if !strings.Contains(string(data), "rate_limit_exceeded") {
+		t.Fatalf("API 429 body = %q", data)
+	}
+}
+
+func TestLoginLimiterNeverEvictsLockedEntry(t *testing.T) {
+	ll := NewLoginLimiter(1, time.Hour)
+	now := time.Now()
+	if ok, _ := ll.Allow([]string{"u:locked"}, now.Add(-2*time.Minute)); !ok {
+		t.Fatal("first attempt for locked key rejected")
+	}
+	for i := 0; i < 5000; i++ {
+		ll.Allow([]string{"ip:fill" + strconv.Itoa(i)}, now)
+	}
+	if ok, _ := ll.Allow([]string{"u:locked"}, now); ok {
+		t.Fatal("locked key was evicted and became admissible")
+	}
+	if len(ll.entries) > 4096 {
+		t.Fatalf("login limiter entries exceeded bound: %d", len(ll.entries))
 	}
 }

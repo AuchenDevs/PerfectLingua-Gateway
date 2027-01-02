@@ -120,6 +120,69 @@
     if (link.dataset.lang === currentLang) link.classList.add('active');
   });
 
+  (function setupNavUnderline() {
+    const nav = document.querySelector('.topnav');
+    if (!nav) return;
+    let underline = nav.querySelector('.nav-underline');
+    if (!underline) {
+      underline = document.createElement('span');
+      underline.className = 'nav-underline';
+      underline.setAttribute('aria-hidden', 'true');
+      nav.appendChild(underline);
+    }
+    const links = Array.from(nav.querySelectorAll('a'));
+    const activeLink = nav.querySelector('a.active');
+    let hovered = null;
+    let focused = null;
+    let lastInput = null;
+    let current = activeLink;
+    const preferred = () => {
+      if (lastInput === 'pointer' && hovered) return hovered;
+      if (lastInput === 'keyboard' && focused) return focused;
+      return focused || hovered || current;
+    };
+    function moveTo(link) {
+      if (!link) {
+        underline.style.opacity = '0';
+        return;
+      }
+      const navRect = nav.getBoundingClientRect();
+      const r = link.getBoundingClientRect();
+      underline.style.width = r.width + 'px';
+      underline.style.transform = 'translateX(' + (r.left - navRect.left) + 'px)';
+      underline.style.opacity = '1';
+    }
+    if (current) moveTo(current);
+    nav.addEventListener('mousemove', (e) => {
+      const link = e.target.closest('a');
+      const target = link && nav.contains(link) ? link : null;
+      if (target === hovered && (target === null || lastInput === 'pointer')) return;
+      hovered = target;
+      if (target) lastInput = 'pointer';
+      moveTo(preferred());
+    });
+    nav.addEventListener('mouseleave', () => {
+      if (!hovered) return;
+      hovered = null;
+      moveTo(preferred());
+    });
+    links.forEach((link) => {
+      link.addEventListener('focus', () => {
+        focused = link;
+        lastInput = 'keyboard';
+        moveTo(preferred());
+      });
+      link.addEventListener('blur', () => {
+        if (focused !== link) return;
+        focused = null;
+        moveTo(preferred());
+      });
+    });
+    window.addEventListener('resize', () => moveTo(preferred()));
+    window.addEventListener('load', () => moveTo(preferred()));
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => moveTo(preferred()));
+  })();
+
   const pgText = document.getElementById('pg-text');
   const pgLang = document.getElementById('pg-language');
   const pgCompare = document.getElementById('pg-compare');
